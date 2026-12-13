@@ -1,0 +1,287 @@
+"""Liaison ctypes minimale vers libhackrf (bibliothèque officielle Great Scott Gadgets).
+
+Aucune compilation n'est nécessaire : on charge la bibliothèque partagée installée
+sur le système (``libhackrf.so.0`` sous Linux, ``hackrf.dll`` sous Windows) et on
+déclare les signatures des fonctions utilisées, d'après ``hackrf.h``.
+
+Seules les fonctions de réception sont exposées : ce logiciel n'émet jamais.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import ctypes.util
+import os
+import sys
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable, Optional
+
+import numpy as np
+
+HACKRF_SUCCESS = 0
+HACKRF_TRUE = 1
+
+# Limites matérielles du HackRF One (doc officielle).
+FREQ_MIN_HZ = 1_000_000
+FREQ_MAX_HZ = 6_000_000_000
+SAMPLE_RATE_MIN = 2_000_000
+SAMPLE_RATE_MAX = 20_000_000
+LNA_GAIN_STEPS = tuple(range(0, 41, 8))  # 0 à 40 dB par pas de 8
+VGA_GAIN_STEPS = tuple(range(0, 63, 2))  # 0 à 62 dB par pas de 2
+
+ENV_LIBRARY = "HACKRF_SPECTRA_LIBHACKRF"
+
+
+class HackRFError(RuntimeError):
+    """Erreur renvoyée par libhackrf ou survenue lors de son chargement."""
+
+
+class _Transfer(ctypes.Structure):
+    _fields_ = [
+        ("device", ctypes.c_void_p),
+        ("buffer", ctypes.POINTER(ctypes.c_uint8)),
+        ("buffer_length", ctypes.c_int),
+        ("valid_length", ctypes.c_int),
+        ("rx_ctx", ctypes.c_void_p),
+        ("tx_ctx", ctypes.c_void_p),
+    ]
+
+
+class _PartIdSerial(ctypes.Structure):
+    _fields_ = [
+        ("part_id", ctypes.c_uint32 * 2),
+        ("serial_no", ctypes.c_uint32 * 4),
+    ]
+
+
+SampleBlockCallback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(_Transfer))
+
+
+def _candidate_paths() -> list[str]:
+    """Emplacements essayés, dans l'ordre, pour trouver libhackrf."""
+    candidates: list[str] = []
+    env = os.environ.get(ENV_LIBRARY)
+    if env:
+        candidates.append(env)
+    # Bibliothèque livrée à côté de l'exécutable (PyInstaller) ou du paquet.
+    here = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    if sys.platform == "win32":
+        names = ["hackrf.dll", "libhackrf.dll"]
+    elif sys.platform == "darwin":
+        names = ["libhackrf.dylib", "libhackrf.0.dylib"]
+    else:
+        names = ["libhackrf.so.0", "libhackrf.so"]
+    candidates += [str(here / n) for n in names]
+    # Environnement conda (radioconda) éventuel.
+    prefix = os.environ.get("CONDA_PREFIX")
+    if prefix:
+        sub = "Library/bin" if sys.platform == "win32" else "lib"
+        candidates += [str(Path(prefix) / sub / n) for n in names]
+    candidates += names
+    found = ctypes.util.find_library("hackrf")
+    if found:
+        candidates.append(found)
+    return candidates
+
+
+def load_library(path: Optional[str] = None) -> ctypes.CDLL:
+    """Charge libhackrf et déclare les signatures utilisées."""
+    errors = []
+    lib = None
+    for candidate in [path] if path else _candidate_paths():
+        try:
+            if sys.platform == "win32" and os.path.isabs(candidate):
+                os.add_dll_directory(os.path.dirname(candidate))
+            lib = ctypes.CDLL(candidate)
+            break
+        except OSError as exc:  # essai suivant
+            errors.append(f"{candidate}: {exc}")
+    if lib is None:
+        hint = (
+            "Installez le paquet 'hackrf' (Ubuntu : sudo apt install hackrf) ou placez "
+            "hackrf.dll et libusb-1.0.dll à côté du programme (Windows). "
+            f"Vous pouvez aussi indiquer le chemin dans la variable {ENV_LIBRARY}."
+        )
+        raise HackRFError("libhackrf introuvable. " + hint + "\n" + "\n".join(errors[-4:]))
+    _declare(lib)
+    return lib
+
+
+def _declare(lib: ctypes.CDLL) -> None:
+    dev = ctypes.c_void_p
+    sig = {
+        "hackrf_init": (ctypes.c_int, []),
+        "hackrf_exit": (ctypes.c_int, []),
+        "hackrf_open": (ctypes.c_int, [ctypes.POINTER(dev)]),
+        "hackrf_open_by_serial": (ctypes.c_int, [ctypes.c_char_p, ctypes.POINTER(dev)]),
+        "hackrf_close": (ctypes.c_int, [dev]),
+        "hackrf_start_rx": (ctypes.c_int, [dev, SampleBlockCallback, ctypes.c_void_p]),
+        "hackrf_stop_rx": (ctypes.c_int, [dev]),
+        "hackrf_is_streaming": (ctypes.c_int, [dev]),
+        "hackrf_set_freq": (ctypes.c_int, [dev, ctypes.c_uint64]),
+        "hackrf_set_sample_rate": (ctypes.c_int, [dev, ctypes.c_double]),
+        "hackrf_set_baseband_filter_bandwidth": (ctypes.c_int, [dev, ctypes.c_uint32]),
+        "hackrf_compute_baseband_filter_bw": (ctypes.c_uint32, [ctypes.c_uint32]),
+        "hackrf_set_amp_enable": (ctypes.c_int, [dev, ctypes.c_uint8]),
+        "hackrf_set_lna_gain": (ctypes.c_int, [dev, ctypes.c_uint32]),
+        "hackrf_set_vga_gain": (ctypes.c_int, [dev, ctypes.c_uint32]),
+        "hackrf_set_antenna_enable": (ctypes.c_int, [dev, ctypes.c_uint8]),
+        "hackrf_version_string_read": (ctypes.c_int, [dev, ctypes.c_char_p, ctypes.c_uint8]),
+        "hackrf_board_id_read": (ctypes.c_int, [dev, ctypes.POINTER(ctypes.c_uint8)]),
+        "hackrf_board_id_name": (ctypes.c_char_p, [ctypes.c_int]),
+        "hackrf_board_partid_serialno_read": (ctypes.c_int, [dev, ctypes.POINTER(_PartIdSerial)]),
+        "hackrf_error_name": (ctypes.c_char_p, [ctypes.c_int]),
+        "hackrf_library_version": (ctypes.c_char_p, []),
+        "hackrf_library_release": (ctypes.c_char_p, []),
+    }
+    for name, (restype, argtypes) in sig.items():
+        fn = getattr(lib, name, None)
+        if fn is None:
+            continue  # anciennes versions : fonction absente, ignorée
+        fn.restype = restype
+        fn.argtypes = argtypes
+
+
+def iq_from_bytes(raw: np.ndarray) -> np.ndarray:
+    """Convertit des octets IQ entrelacés (int8) en échantillons complex64 dans [-1, 1)."""
+    data = raw.view(np.int8)
+    if data.size % 2:
+        data = data[:-1]
+    iq = data.astype(np.float32)
+    iq *= 1.0 / 128.0
+    return iq.view(np.complex64)
+
+
+@dataclass
+class DeviceInfo:
+    board: str
+    firmware: str
+    serial: str
+    library: str
+
+
+class HackRF:
+    """Accès à un HackRF en réception.
+
+    ``on_samples`` est appelé depuis le fil USB de libhackrf avec un tableau
+    complex64 ; il doit rester court (copie dans un tampon, rien de plus).
+    """
+
+    def __init__(self, serial: Optional[str] = None, lib: Optional[ctypes.CDLL] = None):
+        self._lib = lib or load_library()
+        self._check(self._lib.hackrf_init(), "hackrf_init")
+        self._dev = ctypes.c_void_p()
+        if serial:
+            rc = self._lib.hackrf_open_by_serial(serial.encode(), ctypes.byref(self._dev))
+        else:
+            rc = self._lib.hackrf_open(ctypes.byref(self._dev))
+        if rc != HACKRF_SUCCESS:
+            self._lib.hackrf_exit()
+            raise HackRFError(
+                "Impossible d'ouvrir le HackRF : " + self._error_name(rc)
+                + ". Vérifiez le câble USB et, sous Windows, le pilote WinUSB (Zadig)."
+            )
+        self._callback_ref = None
+        self._on_samples: Optional[Callable[[np.ndarray], None]] = None
+        self._lock = threading.Lock()
+        self.sample_rate = 10e6
+
+    # -- utilitaires ---------------------------------------------------------
+    def _error_name(self, rc: int) -> str:
+        try:
+            name = self._lib.hackrf_error_name(rc)
+            return name.decode(errors="replace") if name else str(rc)
+        except Exception:  # pragma: no cover - très anciennes versions
+            return str(rc)
+
+    def _check(self, rc: int, what: str) -> None:
+        if rc != HACKRF_SUCCESS:
+            raise HackRFError(f"{what} a échoué : {self._error_name(rc)} ({rc})")
+
+    # -- informations --------------------------------------------------------
+    def info(self) -> DeviceInfo:
+        buf = ctypes.create_string_buffer(255)
+        self._check(self._lib.hackrf_version_string_read(self._dev, buf, 254), "lecture firmware")
+        board_id = ctypes.c_uint8()
+        self._check(self._lib.hackrf_board_id_read(self._dev, ctypes.byref(board_id)), "lecture carte")
+        board = self._lib.hackrf_board_id_name(board_id.value)
+        ps = _PartIdSerial()
+        self._check(self._lib.hackrf_board_partid_serialno_read(self._dev, ctypes.byref(ps)), "lecture n° de série")
+        serial = "".join(f"{v:08x}" for v in ps.serial_no)
+        lib_version = ""
+        if hasattr(self._lib, "hackrf_library_release"):
+            rel = self._lib.hackrf_library_release()
+            lib_version = rel.decode(errors="replace") if rel else ""
+        return DeviceInfo(
+            board=board.decode(errors="replace") if board else str(board_id.value),
+            firmware=buf.value.decode(errors="replace"),
+            serial=serial,
+            library=lib_version,
+        )
+
+    # -- réglages ------------------------------------------------------------
+    def set_frequency(self, hz: float) -> None:
+        hz = int(min(max(hz, FREQ_MIN_HZ), FREQ_MAX_HZ))
+        self._check(self._lib.hackrf_set_freq(self._dev, hz), "réglage de fréquence")
+
+    def set_sample_rate(self, sps: float) -> None:
+        sps = float(min(max(sps, SAMPLE_RATE_MIN), SAMPLE_RATE_MAX))
+        self._check(self._lib.hackrf_set_sample_rate(self._dev, sps), "réglage d'échantillonnage")
+        # Filtre bande de base à ~75 % de l'échantillonnage, comme hackrf_transfer.
+        bw = self._lib.hackrf_compute_baseband_filter_bw(int(sps * 0.75))
+        self._check(self._lib.hackrf_set_baseband_filter_bandwidth(self._dev, bw), "réglage du filtre")
+        self.sample_rate = sps
+
+    def set_lna_gain(self, db: int) -> None:
+        db = max(0, min(40, int(db) // 8 * 8))
+        self._check(self._lib.hackrf_set_lna_gain(self._dev, db), "gain LNA")
+
+    def set_vga_gain(self, db: int) -> None:
+        db = max(0, min(62, int(db) // 2 * 2))
+        self._check(self._lib.hackrf_set_vga_gain(self._dev, db), "gain VGA")
+
+    def set_amp(self, enabled: bool) -> None:
+        self._check(self._lib.hackrf_set_amp_enable(self._dev, 1 if enabled else 0), "ampli RF")
+
+    # -- flux ----------------------------------------------------------------
+    def start_rx(self, on_samples: Callable[[np.ndarray], None]) -> None:
+        self._on_samples = on_samples
+
+        def _cb(transfer_ptr):
+            t = transfer_ptr.contents
+            n = t.valid_length
+            if n > 0 and self._on_samples is not None:
+                raw = np.ctypeslib.as_array(t.buffer, shape=(n,))
+                try:
+                    self._on_samples(iq_from_bytes(raw))  # copie : le tampon est réutilisé
+                except Exception:  # une exception ici bloquerait libhackrf
+                    return 0
+            return 0
+
+        self._callback_ref = SampleBlockCallback(_cb)  # garder une référence vivante
+        self._check(self._lib.hackrf_start_rx(self._dev, self._callback_ref, None), "démarrage réception")
+
+    def stop_rx(self) -> None:
+        if self._callback_ref is not None:
+            self._lib.hackrf_stop_rx(self._dev)
+            self._callback_ref = None
+        self._on_samples = None
+
+    def is_streaming(self) -> bool:
+        return self._lib.hackrf_is_streaming(self._dev) == HACKRF_TRUE
+
+    def close(self) -> None:
+        with self._lock:
+            if self._dev:
+                self.stop_rx()
+                self._lib.hackrf_close(self._dev)
+                self._lib.hackrf_exit()
+                self._dev = ctypes.c_void_p()
+
+    def __enter__(self) -> "HackRF":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
