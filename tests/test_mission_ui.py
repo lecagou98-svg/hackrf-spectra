@@ -128,6 +128,29 @@ def test_full_mission_workflow(win, tmp_path):
     assert p.survey_list.count() == 3 and p.whitelist_list.count() == 1
 
 
+def test_range_change_clears_list_except_during_survey(win, tmp_path):
+    assert win.start()
+    _pump(win, 2)
+    w = win.sweep
+    w._update_table()
+    assert w.table.rowCount() > 0
+    w.start_spin.setValue(880)
+    w.stop_spin.setValue(920)
+    assert w.table.rowCount() == 0 and not w.tracker.signals
+    w.set_range(2400, 2500, 100_000)
+    _pump(win, 2)
+    p = win.mission
+    p.new_plain("Essai", tmp_path)
+    p.zone_box.setEditText("Bureau")
+    assert p.start_survey() == ""
+    _pump(win, 2)
+    n = len(w.tracker.signals)
+    w.start_spin.setValue(2300)  # pendant un relevé : la liste est gardée
+    assert n > 0 and len(w.tracker.signals) == n
+    p.finish_survey()
+    assert not w.keep_signals
+
+
 def test_mission_dock_can_be_reopened(win):
     win.mission_dock.close()
     action = win.mission_dock.toggleViewAction()

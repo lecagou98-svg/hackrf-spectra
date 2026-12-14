@@ -270,6 +270,7 @@ class MissionPanel(QtCore.QObject):
             if ref is not None:
                 self._load_reference_file(self.mission.path(ref.donnees))
         self.sweep.clear_signals()
+        self.sweep.keep_signals = True
         self.recorder = SurveyRecorder(self.mission.surveys_dir / f"{name}_brut.csv", src.plan)
         self.sweep.add_sink(self.recorder.write_segments)
         self._survey_start = {"name": name, "zone": zone, "type": survey_type, "antenna": antenna,
@@ -290,6 +291,7 @@ class MissionPanel(QtCore.QObject):
         if rec is None or start is None or self.mission is None:
             return None
         self.sweep.remove_sink(rec.write_segments)
+        self.sweep.keep_signals = False
         rec.close()
         self.recorder = None
         self._survey_start = None

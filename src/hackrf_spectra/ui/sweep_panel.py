@@ -80,6 +80,8 @@ class SweepPanel(QtCore.QObject):
         self.margin_db = DEFAULT_MARGIN_DB
         # Destinataires des tranches de 5 MHz (fil de traitement) : enregistrement CSV, relevé de mission.
         self._sinks: tuple[Callable, ...] = ()
+        # Vrai pendant un relevé de mission : la liste n'est pas vidée quand la plage change.
+        self.keep_signals = False
         self._floor: Optional[np.ndarray] = None
         self._display: Optional[np.ndarray] = None
         self._table_t = 0.0
@@ -297,13 +299,23 @@ class SweepPanel(QtCore.QObject):
     def _on_preset(self) -> None:
         p = self.preset_box.currentData()
         if p is not None:
+            self._clear_for_new_range()
             self.set_range(p.low_mhz, p.high_mhz, p.bin_hz)
 
     def _on_range_edited(self) -> None:
         self.preset_box.blockSignals(True)
         self.preset_box.setCurrentIndex(0)
         self.preset_box.blockSignals(False)
+        self._clear_for_new_range()
         self._plan_updated()
+
+    def _clear_for_new_range(self) -> None:
+        """Plage changée à la main : les signaux de l'ancienne plage ne restent pas dans la liste.
+
+        Sauf pendant le plan T6 ou un relevé de mission, qui couvrent plusieurs plages.
+        """
+        if not self.keep_signals and not self._t6_timer.isActive():
+            self.clear_signals()
 
     def plan(self) -> SweepPlan:
         lo, hi = self.start_spin.value(), self.stop_spin.value()
