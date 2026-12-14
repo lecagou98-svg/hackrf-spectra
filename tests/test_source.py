@@ -62,3 +62,50 @@ def test_simulated_burst_is_intermittent():
     off = src.synthesize(1000, t_start=0.5)
     assert np.mean(np.abs(on)) > 0.2
     assert np.mean(np.abs(off)) < 0.01
+
+
+def test_ring_read_since_is_continuous_and_detects_gaps():
+    from hackrf_spectra.hw.source import RingBuffer
+    ring = RingBuffer(1000)
+    data, pos, gap = ring.read_since(None, 500)
+    assert gap and data.size == 0
+    ring.write(np.arange(300, dtype=np.complex64))
+    data, pos, gap = ring.read_since(pos, 500)
+    assert not gap and np.array_equal(data.real, np.arange(300))
+    ring.write(np.arange(300, 400, dtype=np.complex64))
+    data, pos, gap = ring.read_since(pos, 500)
+    assert not gap and np.array_equal(data.real, np.arange(300, 400))
+    # Retard trop grand : saut vers les plus récents, signalé.
+    ring.write(np.arange(400, 1100, dtype=np.complex64))
+    data, pos, gap = ring.read_since(pos, 500)
+    assert gap and data.size == 500 and data.real[-1] == 1099
+    ring.clear()
+    ring.write(np.ones(10, np.complex64))
+    data, pos, gap = ring.read_since(pos, 500)
+    assert gap
+
+
+def test_simulated_stream_is_continuous():
+    from hackrf_spectra.hw.source import SimulatedEmitter, SimulatedSource, TunerSettings
+    now = [10.0]
+    src = SimulatedSource(emitters=[SimulatedEmitter(100.1e6, -10.0)], noise_dbfs=-200)
+    src.clock = lambda: now[0]
+    src._t0 = 0.0
+    src.apply(TunerSettings(center_hz=100e6, sample_rate=1e6))
+    src.start()
+    _, pos, gap = src.read_stream(None)
+    assert gap
+    chunks = []
+    for _ in range(3):
+        now[0] += 0.01
+        x, pos, gap = src.read_stream(pos)
+        assert not gap
+        chunks.append(x)
+    x = np.concatenate(chunks)
+    assert x.size == pytest.approx(30_000, abs=2)
+    dphi = np.angle(x[1:] * np.conj(x[:-1]))
+    assert np.allclose(dphi, 2 * np.pi * 0.1, atol=1e-3)   # aucun saut de phase entre blocs
+    src.apply(TunerSettings(center_hz=101e6, sample_rate=1e6))
+    now[0] += 0.01
+    _, _, gap = src.read_stream(pos)
+    assert gap

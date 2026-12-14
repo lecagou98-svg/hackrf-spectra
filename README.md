@@ -3,7 +3,8 @@
 Analyseur de spectre pour PC (Windows et Ubuntu) destiné au HackRF One : fréquence en
 abscisse, niveau en dBFS en ordonnée, avec waterfall.
 
-État actuel (v0.2, étape 3) : mode zoom (temps réel) et mode balayage large bande.
+État actuel (v0.3, étape 4) : mode zoom (temps réel) avec écoute et niveau du canal,
+et mode balayage large bande.
 
 Mode zoom :
 
@@ -34,15 +35,33 @@ le même que `hackrf_sweep`) :
 - Enregistrement au format CSV de `hackrf_sweep` et affichage d'un relevé de référence
   (fait avec ce logiciel ou avec `hackrf_sweep`).
 
-Prévu ensuite : démodulation AM/FM/SSB, fonctions OSE (dossier de mission, comparaison
-chiffrée à une référence, suivi de niveau pour localiser).
+Écoute et niveau du canal (mode zoom, façon « RX Audio » et « Level » du PortaPack) :
+
+- Choix de la fréquence d'écoute par clic sur le spectre (arrondie au pas choisi), en
+  déplaçant le repère vert, au clavier, ou par double-clic sur un signal de la liste du
+  balayage. Le canal écouté est dessiné en vert sur le spectre.
+- Modes : « Niveau seul (sans son) », AM, FM étroite, FM large (désaccentuation 50 µs),
+  BLU supérieure (USB) et inférieure (LSB) ; bande passante réglable selon le mode.
+- Squelch (seuil en dBFS), volume, « bip de niveau » : un bip dont la hauteur monte de
+  400 à 2600 Hz avec le niveau au-dessus d'un seuil, pour localiser sans regarder
+  l'écran et sans écouter le signal.
+- Niveau du canal en dBFS (grand affichage, barre, minimum / moyenne / maximum),
+  historique sur 60 s, et bouton « Noter le point » : heure, niveau moyen de la dernière
+  seconde et écart avec le point précédent (fiche T8, localisation par approche).
+- Double-clic sur un signal pendant l'écoute : la fréquence d'écoute s'y place et le
+  centre est décalé de 250 kHz, pour que la raie parasite du centre (DC) ne tombe pas
+  dans le canal.
+- L'écoute est toujours désactivée au démarrage du logiciel ; rien n'est enregistré.
+
+Prévu ensuite : fonctions OSE (dossier de mission, comparaison chiffrée à une
+référence, export du suivi de niveau).
 
 Le logiciel ne fait que recevoir : il n'émet jamais.
 
 ## Installation sous Ubuntu (22.04 ou plus récent)
 
 ```bash
-sudo apt install hackrf python3-venv pipx
+sudo apt install hackrf libportaudio2 python3-venv pipx
 pipx install git+https://github.com/lecagou98-svg/hackrf-spectra.git
 hackrf-spectra
 ```
@@ -67,6 +86,8 @@ bien détecté.
    ```
    Pour une mise à jour (nouveau ZIP), utilisez
    `pip install --force-reinstall --no-deps .` : sinon pip peut garder l'ancienne copie.
+   Depuis la v0.3, le logiciel a besoin de `scipy` et `sounddevice` ; après une mise à
+   jour depuis une version plus ancienne, lancez une fois `pip install scipy sounddevice`.
    Lancez toujours le logiciel depuis « radioconda Prompt » : c'est là qu'il trouve
    libhackrf. Ailleurs, indiquez le chemin complet de la DLL dans la variable
    `HACKRF_SPECTRA_LIBHACKRF`.
@@ -94,6 +115,9 @@ Organisation du code :
 | `src/hackrf_spectra/hw/hackrf.py` | Liaison ctypes vers libhackrf (aucune compilation) |
 | `src/hackrf_spectra/hw/source.py` | Sources HackRF et simulée, tampon circulaire |
 | `src/hackrf_spectra/dsp/spectrum.py` | Fenêtrage, FFT, moyennage, max-hold, dBFS |
+| `src/hackrf_spectra/dsp/demod.py` | Extraction du canal, démodulation, squelch, niveau, bip |
+| `src/hackrf_spectra/hw/listener.py` | Écoute en tâche de fond (flux continu → démodulation → son) |
+| `src/hackrf_spectra/hw/audio.py` | Sortie son (sounddevice / PortAudio) |
 | `src/hackrf_spectra/dsp/sweep.py` | Balayage natif : plan, décodage des blocs, assemblage |
 | `src/hackrf_spectra/dsp/detection.py` | Plancher de bruit, détection, suivi, persistance |
 | `src/hackrf_spectra/dsp/bandplan.py` | Plan de bandes français indicatif, plan T6 |
@@ -108,6 +132,21 @@ Organisation du code :
 - La raie au centre du spectre (DC) est un défaut connu des récepteurs à conversion
   directe ; l'option de suppression du DC l'atténue.
 - En cas de « SATURATION », baissez d'abord le gain LNA, puis le VGA, et coupez l'ampli RF.
+
+### Écoute
+
+- Le niveau du canal est mesuré après le filtre de bande passante, en dBFS : une
+  porteuse pure à pleine échelle dans le canal vaut 0 dBFS. Il dépend de la bande
+  passante choisie (le bruit d'un canal de 200 kHz est plus fort que celui d'un canal de
+  12,5 kHz) : gardez la même bande passante pendant une localisation.
+- Le canal doit tenir dans les 80 % centraux de la largeur reçue ; sinon le niveau et le
+  son sont coupés et le logiciel le signale. Choisir une fréquence d'écoute hors de la
+  fenêtre recentre la réception.
+- Le canal est extrait par FFT à recouvrement puis ramené à ~50 kHz (250 kHz en FM
+  large) : environ 10 % d'un cœur de processeur à 10 Msps, 20 % à 20 Msps (mesuré sur
+  un processeur de serveur ; à vérifier sur votre PC).
+- Le son a ~0,1 à 0,2 s de retard. Sans carte son ou sans `sounddevice`, le niveau
+  reste mesuré et un message l'indique.
 
 ### Mode balayage
 
