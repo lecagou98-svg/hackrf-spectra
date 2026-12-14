@@ -191,6 +191,30 @@ def test_wheel_does_not_change_unfocused_settings(win, app):
     win.sweep._goto()  # 0 MHz : la vue ne bouge pas
 
 
+def test_warning_when_reference_settings_differ(win, tmp_path):
+    p = win.mission
+    p.new_plain("Maison", tmp_path)
+    assert win.start()
+    _pump(win, 1)
+    p.zone_box.setEditText("Salon")
+    assert p.start_survey() == ""
+    _pump(win, 2)
+    p.finish_survey()
+    p.type_box.setCurrentIndex(p.type_box.findData("CONTROLE"))
+    assert p.start_survey() == ""
+    assert p.reference_warning() == ""
+    p.finish_survey()
+    win.sweep.set_range(2400, 2500, 25_000)
+    win.lna_spin.setValue(32)
+    _pump(win, 1)
+    assert p.start_survey() == ""
+    w = p.reference_warning()
+    assert "cases de 98 kHz" in w and "25 kHz" in w and "LNA 16" in w
+    assert "Comparaison faussée" in p.ref_label.text()
+    _pump(win, 1)
+    assert "Comparaison faussée" in p.finish_survey().note
+
+
 def test_mission_dock_can_be_reopened(win):
     win.mission_dock.close()
     action = win.mission_dock.toggleViewAction()

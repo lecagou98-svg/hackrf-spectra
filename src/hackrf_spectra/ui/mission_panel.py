@@ -269,6 +269,7 @@ class MissionPanel(QtCore.QObject):
                                       survey_type, now)
         if survey_type != "REFERENCE":
             self._reference_for_zone(zone)
+        self._show_reference_warning()
         self.sweep.clear_signals()
         self.sweep.keep_signals = True
         self.recorder = SurveyRecorder(self.mission.surveys_dir / f"{name}_brut.csv", src.plan)
@@ -319,6 +320,9 @@ class MissionPanel(QtCore.QObject):
                     "largeurCaseHz": round(rec.resolution(), 2), "balayages": rec.passes,
                     "seuilDetectionDb": round(self.sweep.threshold_spin.value(), 1)}
         note = start["note"]
+        warning = self.reference_warning()
+        if warning and start["type"] != "REFERENCE":
+            note = (note + " " if note else "") + warning
         if (now_gains.lna_db, now_gains.vga_db, now_gains.amp) != (gains.lna_db, gains.vga_db, gains.amp):
             note = (note + " " if note else "") + "Attention : gains modifiés pendant le relevé."
         survey = Survey(name=name, zone=start["zone"], type=start["type"], debut=iso_now(start["t0"]),
@@ -364,6 +368,7 @@ class MissionPanel(QtCore.QObject):
     def _on_plan_changed(self) -> None:
         if self.recorder is not None and self.sweep.source is not None and self.sweep.source.plan is not None:
             self.recorder.set_plan(self.sweep.source.plan)
+        self._show_reference_warning()
 
     def _on_reception_stopped(self) -> None:
         if self.recording:
@@ -401,6 +406,37 @@ class MissionPanel(QtCore.QObject):
         self.sweep.margin_db = value
         self.sweep._update_table()
 
+    def reference_warning(self) -> str:
+        """Écart de réglages entre la référence affichée et le balayage en cours (texte vide si aucun).
+
+        Le bruit d'une case est proportionnel à sa largeur : une référence en cases de 100 kHz
+        a un plancher 6 dB plus haut qu'un relevé en 25 kHz, ce qui masque les nouveaux signaux.
+        Les gains changent aussi tous les niveaux.
+        """
+        ref, src = self.sweep.reference, self.sweep.source
+        if ref is None or src is None or src.plan is None:
+            return ""
+        problems = []
+        ref_bw, bw = float(ref.bin_width), float(src.plan.bin_width)
+        if ref_bw > 0 and abs(ref_bw / bw - 1) > 0.1:
+            problems.append(_fr(f"cases de {ref_bw / 1e3:.0f} kHz dans la référence, {bw / 1e3:.0f} kHz maintenant"))
+        known = next((s for s in (self.mission.surveys if self.mission else [])
+                      if s.donnees == self.sweep.reference_name), None)
+        if known is not None:
+            r = known.reglages
+            g = src.gains
+            if (r.get("gainLnaDb"), r.get("gainVgaDb"), bool(r.get("ampliHackrf"))) != (g.lna_db, g.vga_db, bool(g.amp)):
+                problems.append(f"gains de la référence LNA {r.get('gainLnaDb')} / VGA {r.get('gainVgaDb')}, "
+                                f"maintenant LNA {g.lna_db} / VGA {g.vga_db}")
+        if not problems:
+            return ""
+        return "Comparaison faussée : " + " ; ".join(problems) + ". Reprenez les mêmes réglages que la référence."
+
+    def _show_reference_warning(self) -> None:
+        warning = self.reference_warning()
+        base = self.ref_label.text().split("<br>")[0]
+        self.ref_label.setText(base + (f"<br><span style='color:#ef5350'>{_html(warning)}</span>" if warning else ""))
+
     def _reference_for_zone(self, zone: str) -> None:
         """Avant un contrôle : comparer à l'empreinte de CETTE zone.
 
@@ -430,7 +466,8 @@ class MissionPanel(QtCore.QObject):
             return False
         zone = zone if zone is not None else self.zone_box.currentText()
         self._reference_zone = zone.strip().lower() or None
-        self.ref_label.setText(f"Comparaison ({zone}) avec : {path.name}")
+        self.ref_label.setText(f"Comparaison ({_html(zone)}) avec : {_html(path.name)}")
+        self._show_reference_warning()
         return True
 
     def _on_zone_reference(self) -> None:
