@@ -26,6 +26,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from ..inventory.model import DEFAULT_WINDOW_S, DeviceWhitelistEntry, Inventory
 from .compare import WhitelistEntry
 from .intelliris import MAX_SIGNALS, MAX_SURVEYS, MAX_ZONE_CHARS, SURVEY_TYPES, MissionSheet, export_package, parse_mission_sheet
 
@@ -78,8 +79,12 @@ class Survey:
     balayages: int = 0
     reference: Optional[str] = None
 
-    def exchange_entry(self) -> dict:
-        """Partie « relevé » du manifeste Intelliris (sans les fichiers)."""
+    def exchange_entry(self, devices_comment=None) -> dict:
+        """Partie « relevé » du manifeste Intelliris (sans les fichiers).
+
+        ``devices_comment(survey, signal) -> str`` ajoute au commentaire de chaque signal
+        les appareils Wi-Fi / Bluetooth présents (format v1 inchangé : 500 caractères au plus).
+        """
         e = {"zone": self.zone[:MAX_ZONE_CHARS], "type": self.type, "debut": self.debut, "fin": self.fin,
              "frequenceMinHz": int(self.frequenceMinHz), "frequenceMaxHz": int(self.frequenceMaxHz),
              "resolutionHz": round(float(self.resolutionHz), 2), "unite": self.unite,
@@ -89,12 +94,28 @@ class Survey:
             note = (note + "\n" if note else "") + f"Comparé à : {self.reference}"
         if note:
             e["note"] = note
-        e["signaux"] = sorted(self.signaux, key=lambda s: (STATUS_ORDER.get(s["statut"], 9), -(s.get("niveau") or -999)))[:MAX_SIGNALS]
+        signals = sorted(self.signaux, key=lambda s: (STATUS_ORDER.get(s["statut"], 9), -(s.get("niveau") or -999)))[:MAX_SIGNALS]
+        if devices_comment is not None:
+            signals = [_with_devices(sig, devices_comment(self, sig)) for sig in signals]
+        e["signaux"] = signals
         return e
 
     @property
     def suspects(self) -> int:
         return sum(1 for s in self.signaux if s["statut"] == "SUSPECT")
+
+
+def _with_devices(signal: dict, text: str) -> dict:
+    """Ajoute les appareils présents au commentaire du signal (500 caractères au plus en tout)."""
+    if not text:
+        return signal
+    out = dict(signal)
+    base = (out.get("commentaire") or "").strip()
+    if len(base) > 200:
+        base = base[:199].rstrip() + "…"
+    combined = f"{base} | {text}" if base else text
+    out["commentaire"] = combined if len(combined) <= 500 else combined[:499].rstrip() + "…"
+    return out
 
 
 class Mission:
@@ -106,7 +127,11 @@ class Mission:
         self.created = created or iso_now()
         self.zones: list[str] = list(sheet.zones) if sheet else []
         self.whitelist: list[WhitelistEntry] = []
+        self.device_whitelist: list[DeviceWhitelistEntry] = []
         self.surveys: list[Survey] = []
+        self.window_s = DEFAULT_WINDOW_S
+        self._inventory: Optional[Inventory] = None
+        self._presence_cache: dict = {}
 
     # -- création / ouverture ----------------------------------------------------
     @classmethod
@@ -143,6 +168,8 @@ class Mission:
         m = cls(folder, data.get("nom", folder.name), sheet, data.get("creeLe"))
         m.zones = list(data.get("zones", []))
         m.whitelist = [WhitelistEntry.from_json(d) for d in data.get("listeBlanche", [])]
+        m.device_whitelist = [DeviceWhitelistEntry.from_json(d) for d in data.get("listeBlancheAppareils", [])]
+        m.window_s = float(data.get("fenetreAppareilsS", DEFAULT_WINDOW_S))
         m.surveys = [Survey(**s) for s in data.get("releves", [])]
         (folder / SURVEYS_DIR).mkdir(exist_ok=True)
         return m
@@ -151,10 +178,65 @@ class Mission:
         data = {"format": STATE_FORMAT, "version": 1, "nom": self.name, "creeLe": self.created,
                 "ficheMission": self.sheet.to_json() if self.sheet else None, "zones": self.zones,
                 "listeBlanche": [e.to_json() for e in self.whitelist],
+                "listeBlancheAppareils": [e.to_json() for e in self.device_whitelist],
+                "fenetreAppareilsS": self.window_s,
                 "releves": [asdict(s) for s in self.surveys]}
         tmp = self.folder / (STATE_NAME + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self.folder / STATE_NAME)
+
+    # -- appareils Wi-Fi / Bluetooth --------------------------------------------------------
+    @property
+    def inventory(self) -> Inventory:
+        if self._inventory is None:
+            self._inventory = Inventory(self.folder)
+        return self._inventory
+
+    def import_devices(self, path: str | Path, zone: str, clock_offset_s: float = 0.0):
+        """Importe un fichier Pineapple / Coconut / WiGLE pour ``zone`` ; renvoie (import, lecture)."""
+        zone = self.add_zone(zone)
+        record, result = self.inventory.import_file(path, zone, clock_offset_s)
+        self.write_inventory()
+        self.write_summary()
+        return record, result
+
+    def write_inventory(self) -> Optional[Path]:
+        if not self.inventory.observations:
+            return None
+        return self.inventory.write_csv(whitelist=self.device_whitelist)
+
+    def add_device_whitelist(self, entry: DeviceWhitelistEntry) -> None:
+        key = (entry.mac, (entry.nom or "").lower())
+        if all((e.mac, (e.nom or "").lower()) != key for e in self.device_whitelist):
+            self.device_whitelist.append(entry)
+        self.save()
+        self.write_inventory()
+        self.write_summary()
+
+    def remove_device_whitelist(self, entry: DeviceWhitelistEntry) -> None:
+        self.device_whitelist[:] = [e for e in self.device_whitelist if e is not entry]
+        self.save()
+        self.write_inventory()
+        self.write_summary()
+
+    def devices_for_survey(self, survey: Survey):
+        inv = self.inventory
+        if not inv.observations:
+            return []
+        key = (survey.name, survey.zone, len(inv.observations), self.window_s,
+               tuple((e.mac, e.nom) for e in self.device_whitelist))
+        cached = self._presence_cache.get(survey.name)
+        if cached is None or cached[0] != key:
+            cached = (key, inv.present_for_survey(survey, self.window_s, self.device_whitelist))
+            self._presence_cache[survey.name] = cached
+        return cached[1]
+
+    def devices_comment(self, survey: Survey, signal: dict) -> str:
+        """Appareils présents pendant le relevé, classés par rapport à la fréquence du signal."""
+        if signal.get("statut") == "LEGITIME":
+            return ""
+        devices = self.devices_for_survey(survey)
+        return Inventory.signal_comment(float(signal["frequenceHz"]), devices, self.window_s)
 
     # -- zones et relevés ------------------------------------------------------------
     @property
@@ -198,7 +280,7 @@ class Mission:
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f, delimiter=";")
             w.writerow(["Zone", "Type", "Début", "Fin", "Fréquence (MHz)", "Niveau (dB)", "Statut", "Commentaire",
-                        "Antenne", "Réglages", "Image", "Données"])
+                        "Antenne", "Réglages", "Image", "Données", "Appareils Wi-Fi / Bluetooth présents"])
             for s in self.surveys:
                 settings = ", ".join(f"{k}={v}" for k, v in s.reglages.items() if k != "antenne")
                 rows = s.signaux or [None]
@@ -207,7 +289,8 @@ class Mission:
                     level = f"{sig['niveau']:.1f}".replace(".", ",") if sig and sig.get("niveau") is not None else ""
                     w.writerow([s.zone, SURVEY_TYPES.get(s.type, s.type), s.debut, s.fin, freq, level,
                                 sig["statut"] if sig else "aucun signal", (sig or {}).get("commentaire", ""),
-                                s.reglages.get("antenne", ""), settings, s.image or "", s.donnees or ""])
+                                s.reglages.get("antenne", ""), settings, s.image or "", s.donnees or "",
+                                self.devices_comment(s, sig) if sig else ""])
         return path
 
     # -- export ------------------------------------------------------------------------
@@ -229,6 +312,6 @@ class Mission:
                     files["IMAGE"] = self.path(s.image)
                 if s.donnees:
                     files["DONNEES"] = self.path(s.donnees)
-                items.append((s.exchange_entry(), files))
+                items.append((s.exchange_entry(self.devices_comment), files))
             out.append(export_package(self.folder / name, items, software_version, device, self.sheet).parent)
         return out

@@ -239,3 +239,42 @@ def test_whitelist_import_from_previous_mission(win, tmp_path):
     assert p.import_whitelist(old.folder) == 1
     assert p.import_whitelist(old.folder) == 0  # pas de doublon
     assert win.sweep.whitelist[0].label == "Box"
+
+
+def test_devices_seen_during_survey(win, tmp_path):
+    import datetime as dt
+    p = win.mission
+    m = p.new_plain("Inventaire", tmp_path / "missions")
+    p.zone_box.setEditText("Bureau")
+    assert win.start()
+    _pump(win, 1)
+    p.type_box.setCurrentIndex(p.type_box.findData("CONTROLE"))
+    assert p.start_survey() == ""
+    _pump(win, 2)
+    survey = p.finish_survey()
+    win.stop()
+    now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    wigle = tmp_path / "WigleWifi_test.csv"
+    wigle.write_text(
+        "WigleWifi-1.6,appRelease=2.80,model=x,release=14,device=x,display=x,board=x,brand=x,star=Sol,body=3,subBody=0\n"
+        "MAC,SSID,AuthMode,FirstSeen,Channel,Frequency,RSSI,CurrentLatitude,CurrentLongitude,AltitudeMeters,"
+        "AccuracyMeters,RCOIs,MfgrId,Type\n"
+        f"24:0a:c4:12:34:56,cam-4821,[ESS],{now},6,2437,-45,0,0,0,0,,,WIFI\n"
+        f"5a:12:34:56:78:9a,Tile,Misc [LE],{now},0,,-62,0,0,0,0,,76,BLE\n"
+        f"208_01_1,Orange,LTE;fr,{now},1300,1815,-95,0,0,0,0,,,LTE\n", encoding="utf-8")
+    text = p.import_devices(wigle, "Bureau")
+    assert "2 appareil(s)" in text and "antennes de l'opérateur" in text
+    assert "Inventaire : 2 appareil(s)" in p.dev_summary.text()
+    p.survey_list.setCurrentRow(0)
+    rows = [p.dev_list.item(i).text() for i in range(p.dev_list.count())]
+    assert any("24:0A:C4:12:34:56" in r and "Espressif" in r and "[même canal]" in r for r in rows), rows
+    assert any("5A:12:34:56:78:9A" in r and "privée aléatoire" in r for r in rows), rows
+    p.add_device_whitelist("cam-4821", "Caméra de l'accueil")
+    rows = [p.dev_list.item(i).text() for i in range(p.dev_list.count())]
+    assert not any("24:0A:C4:12:34:56" in r for r in rows) and p.dev_wl_list.count() == 1
+    p.window_spin.setValue(5)
+    assert Mission.open(m.folder).window_s == 300
+    folders = p.export()
+    manifest = json.loads((folders[0] / "manifeste.json").read_text(encoding="utf-8"))
+    assert validate_manifest(manifest) == []
+    assert survey is not None and (m.folder / "inventaire-appareils.csv").exists()
