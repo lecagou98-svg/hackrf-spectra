@@ -1,0 +1,372 @@
+"""Fenêtre principale : réglages à gauche, spectre + waterfall au centre."""
+
+from __future__ import annotations
+
+import time
+from typing import Callable, Optional
+
+import numpy as np
+from PySide6 import QtCore, QtGui, QtWidgets
+
+from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
+from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
+from ..hw.source import HackRFSource, SimulatedSource, Source, TunerSettings
+from .spectrum_view import SpectrumView
+
+SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
+SOURCE_SIMULATED = "Simulé"
+SOURCE_HACKRF = "HackRF One"
+REFRESH_MS = 33  # ~30 images/s
+SATURATION_THRESHOLD = 0.001  # part d'échantillons à pleine échelle signalée comme saturation
+
+
+def saturation_ratio(iq: np.ndarray) -> float:
+    """Part des échantillons dont I ou Q atteint la pleine échelle 8 bits."""
+    if iq.size == 0:
+        return 0.0
+    limit = 127.0 / 128.0 - 1e-6
+    hits = (np.abs(iq.real) >= limit) | (np.abs(iq.imag) >= limit)
+    return float(np.count_nonzero(hits)) / iq.size
+
+
+class MainWindow(QtWidgets.QMainWindow):
+    def __init__(self, source_factory: Optional[Callable[[str], Source]] = None,
+                 settings: Optional[QtCore.QSettings] = None):
+        super().__init__()
+        self.setWindowTitle("HackRF Spectra")
+        self.resize(1280, 800)
+        self._source_factory = source_factory or self._default_source_factory
+        self._settings = settings or QtCore.QSettings("hackrf-spectra", "hackrf-spectra")
+        self.source: Optional[Source] = None
+        self.processor = SpectrumProcessor()
+        self._frames = 0
+        self._fps_t0 = time.monotonic()
+        self.fps = 0.0
+
+        self.view = SpectrumView()
+        self.view.tune_requested.connect(self._on_tune_requested)
+        self.setCentralWidget(self.view)
+        self._build_controls()
+        self._build_status()
+        self._load_settings()
+        self._apply_display()
+        self._apply_levels()
+
+        self.timer = QtCore.QTimer(self)
+        self.timer.setInterval(REFRESH_MS)
+        self.timer.timeout.connect(self.refresh)
+
+    # -- construction ----------------------------------------------------------
+    def _build_controls(self) -> None:
+        panel = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(panel)
+
+        self.source_box = QtWidgets.QComboBox()
+        self.source_box.addItems([SOURCE_HACKRF, SOURCE_SIMULATED])
+        form.addRow("Source", self.source_box)
+        self.start_button = QtWidgets.QPushButton("Démarrer")
+        self.start_button.setCheckable(True)
+        self.start_button.toggled.connect(self._on_start_toggled)
+        form.addRow(self.start_button)
+        self.device_label = QtWidgets.QLabel("Aucun appareil")
+        self.device_label.setWordWrap(True)
+        form.addRow(self.device_label)
+
+        form.addRow(self._section("Réception"))
+        self.freq_spin = QtWidgets.QDoubleSpinBox()
+        self.freq_spin.setDecimals(6)
+        self.freq_spin.setRange(FREQ_MIN_HZ / 1e6, FREQ_MAX_HZ / 1e6)
+        self.freq_spin.setSuffix(" MHz")
+        self.freq_spin.setSingleStep(0.1)
+        self.freq_spin.setKeyboardTracking(False)
+        self.freq_spin.setValue(100.0)
+        form.addRow("Fréquence centrale", self.freq_spin)
+        self.rate_box = QtWidgets.QComboBox()
+        for r in SAMPLE_RATES_MHZ:
+            self.rate_box.addItem(f"{r:g} MHz", r * 1e6)
+        self.rate_box.setCurrentIndex(SAMPLE_RATES_MHZ.index(10.0))
+        form.addRow("Largeur affichée", self.rate_box)
+        self.lna_spin = QtWidgets.QSpinBox()
+        self.lna_spin.setRange(0, 40)
+        self.lna_spin.setSingleStep(8)
+        self.lna_spin.setValue(16)
+        self.lna_spin.setSuffix(" dB")
+        form.addRow("Gain LNA (IF)", self.lna_spin)
+        self.vga_spin = QtWidgets.QSpinBox()
+        self.vga_spin.setRange(0, 62)
+        self.vga_spin.setSingleStep(2)
+        self.vga_spin.setValue(20)
+        self.vga_spin.setSuffix(" dB")
+        form.addRow("Gain VGA (bande de base)", self.vga_spin)
+        self.amp_check = QtWidgets.QCheckBox("Ampli RF (+11 dB)")
+        self.amp_check.setToolTip("À éviter près d'émetteurs puissants : risque de saturation.")
+        form.addRow(self.amp_check)
+
+        form.addRow(self._section("Affichage"))
+        self.fft_box = QtWidgets.QComboBox()
+        for n in FFT_SIZES:
+            self.fft_box.addItem(str(n), n)
+        self.fft_box.setCurrentIndex(FFT_SIZES.index(4096))
+        form.addRow("Taille FFT", self.fft_box)
+        self.resolution_label = QtWidgets.QLabel()
+        form.addRow("Résolution", self.resolution_label)
+        self.window_box = QtWidgets.QComboBox()
+        self.window_box.addItems(WINDOWS)
+        form.addRow("Fenêtre", self.window_box)
+        self.avg_spin = QtWidgets.QSpinBox()
+        self.avg_spin.setRange(1, 64)
+        self.avg_spin.setValue(8)
+        form.addRow("FFT moyennées / image", self.avg_spin)
+        self.smooth_spin = QtWidgets.QDoubleSpinBox()
+        self.smooth_spin.setRange(0.0, 0.95)
+        self.smooth_spin.setSingleStep(0.05)
+        self.smooth_spin.setValue(0.5)
+        form.addRow("Lissage", self.smooth_spin)
+        self.maxhold_check = QtWidgets.QCheckBox("Max-hold")
+        self.maxhold_reset = QtWidgets.QPushButton("Effacer")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.maxhold_check)
+        row.addWidget(self.maxhold_reset)
+        form.addRow(row)
+
+        form.addRow(self._section("Waterfall"))
+        self.wf_low = QtWidgets.QDoubleSpinBox()
+        self.wf_low.setRange(-160, 20)
+        self.wf_low.setValue(-100)
+        self.wf_low.setSuffix(" dBFS")
+        self.wf_high = QtWidgets.QDoubleSpinBox()
+        self.wf_high.setRange(-160, 20)
+        self.wf_high.setValue(-20)
+        self.wf_high.setSuffix(" dBFS")
+        form.addRow("Bas", self.wf_low)
+        form.addRow("Haut", self.wf_high)
+        self.wf_auto = QtWidgets.QPushButton("Réglage automatique")
+        form.addRow(self.wf_auto)
+
+        for w in (self.freq_spin, self.lna_spin, self.vga_spin):
+            w.valueChanged.connect(self._apply_tuner)
+        self.rate_box.currentIndexChanged.connect(self._apply_tuner)
+        self.amp_check.toggled.connect(self._apply_tuner)
+        for w in (self.fft_box, self.window_box):
+            w.currentIndexChanged.connect(self._apply_display)
+        self.avg_spin.valueChanged.connect(self._apply_display)
+        self.smooth_spin.valueChanged.connect(self._apply_display)
+        self.maxhold_check.toggled.connect(self._on_maxhold)
+        self.maxhold_reset.clicked.connect(self.processor.reset_max_hold)
+        self.wf_low.valueChanged.connect(self._apply_levels)
+        self.wf_high.valueChanged.connect(self._apply_levels)
+        self.wf_auto.clicked.connect(self._auto_levels)
+
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(panel)
+        scroll.setWidgetResizable(True)
+        dock = QtWidgets.QDockWidget("Réglages", self)
+        dock.setObjectName("reglages")
+        dock.setWidget(scroll)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable)
+        self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
+        self._update_resolution()
+
+    @staticmethod
+    def _section(title: str) -> QtWidgets.QLabel:
+        label = QtWidgets.QLabel(f"<b>{title}</b>")
+        label.setContentsMargins(0, 8, 0, 0)
+        return label
+
+    def _build_status(self) -> None:
+        self.rate_status = QtWidgets.QLabel()
+        self.peak_status = QtWidgets.QLabel()
+        self.sat_status = QtWidgets.QLabel()
+        self.sat_status.setStyleSheet("color: #ef5350; font-weight: bold;")
+        sb = self.statusBar()
+        sb.addWidget(self.rate_status)
+        sb.addWidget(self.peak_status)
+        sb.addPermanentWidget(self.sat_status)
+
+    # -- réglages persistants --------------------------------------------------
+    def _load_settings(self) -> None:
+        s = self._settings
+        self.source_box.setCurrentText(s.value("source", SOURCE_HACKRF))
+        self.freq_spin.setValue(float(s.value("center_mhz", 100.0)))
+        idx = self.rate_box.findData(float(s.value("sample_rate", 10e6)))
+        if idx >= 0:
+            self.rate_box.setCurrentIndex(idx)
+        self.lna_spin.setValue(int(s.value("lna_db", 16)))
+        self.vga_spin.setValue(int(s.value("vga_db", 20)))
+        idx = self.fft_box.findData(int(s.value("fft_size", 4096)))
+        if idx >= 0:
+            self.fft_box.setCurrentIndex(idx)
+        self.window_box.setCurrentText(s.value("window", "Blackman-Harris"))
+        self.avg_spin.setValue(int(s.value("frames", 8)))
+        self.smooth_spin.setValue(float(s.value("smoothing", 0.5)))
+        self.wf_low.setValue(float(s.value("wf_low", -100.0)))
+        self.wf_high.setValue(float(s.value("wf_high", -20.0)))
+        # L'ampli RF n'est jamais réactivé automatiquement au démarrage.
+
+    def _save_settings(self) -> None:
+        s = self._settings
+        s.setValue("source", self.source_box.currentText())
+        s.setValue("center_mhz", self.freq_spin.value())
+        s.setValue("sample_rate", self.rate_box.currentData())
+        s.setValue("lna_db", self.lna_spin.value())
+        s.setValue("vga_db", self.vga_spin.value())
+        s.setValue("fft_size", self.fft_box.currentData())
+        s.setValue("window", self.window_box.currentText())
+        s.setValue("frames", self.avg_spin.value())
+        s.setValue("smoothing", self.smooth_spin.value())
+        s.setValue("wf_low", self.wf_low.value())
+        s.setValue("wf_high", self.wf_high.value())
+        s.sync()
+
+    # -- source ----------------------------------------------------------------
+    @staticmethod
+    def _default_source_factory(kind: str) -> Source:
+        if kind == SOURCE_SIMULATED:
+            return SimulatedSource()
+        return HackRFSource()
+
+    def tuner_settings(self) -> TunerSettings:
+        return TunerSettings(
+            center_hz=self.freq_spin.value() * 1e6,
+            sample_rate=float(self.rate_box.currentData()),
+            lna_db=self.lna_spin.value() // 8 * 8,
+            vga_db=self.vga_spin.value() // 2 * 2,
+            amp=self.amp_check.isChecked(),
+        )
+
+    def start(self) -> bool:
+        info = None
+        try:
+            self.source = self._source_factory(self.source_box.currentText())
+            self.source.apply(self.tuner_settings())
+            # Infos lues avant le flux : pas de requête de contrôle pendant la réception.
+            try:
+                info = self.source.device_info()
+            except HackRFError as exc:  # firmware ne répondant pas à toutes les requêtes
+                self.device_label.setText(f"{self.source.name} connecté\n(informations indisponibles : {exc})")
+            self.source.start()
+        except HackRFError as exc:
+            self._close_source()
+            QtWidgets.QMessageBox.warning(self, "HackRF", str(exc))
+            return False
+        if info:
+            text = f"{info.board}\nFirmware : {info.firmware}"
+            if info.serial and info.serial != "-":
+                text += f"\nN° de série : …{info.serial[-8:]}"
+            if info.library and info.library != "-":
+                text += f"\nlibhackrf : {info.library}"
+            self.device_label.setText(text)
+        self.source_box.setEnabled(False)
+        self.processor.reset()
+        self.timer.start()
+        return True
+
+    def stop(self) -> None:
+        self.timer.stop()
+        self._close_source()
+        self.source_box.setEnabled(True)
+        self.device_label.setText("Aucun appareil")
+        self.rate_status.setText("Réception arrêtée")
+
+    def _close_source(self) -> None:
+        if self.source is not None:
+            try:
+                self.source.close()
+            finally:
+                self.source = None
+
+    def _on_start_toggled(self, checked: bool) -> None:
+        if checked:
+            # L'ouverture du HackRF peut prendre plusieurs secondes : on le montre, et
+            # le bouton désactivé ignore les clics faits pendant l'attente (sinon un
+            # second clic arrêterait aussitôt la réception).
+            self.start_button.setEnabled(False)
+            self.start_button.setText("Connexion…")
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                ok = self.start()
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+                QtWidgets.QApplication.processEvents()
+                self.start_button.setEnabled(True)
+            if not ok:
+                self.start_button.blockSignals(True)
+                self.start_button.setChecked(False)
+                self.start_button.blockSignals(False)
+                self.start_button.setText("Démarrer")
+                return
+            self.start_button.setText("Arrêter")
+        else:
+            self.stop()
+            self.start_button.setText("Démarrer")
+
+    def _apply_tuner(self) -> None:
+        self._update_resolution()
+        if self.source is None:
+            return
+        try:
+            self.source.apply(self.tuner_settings())
+        except HackRFError as exc:
+            self.statusBar().showMessage(str(exc), 5000)
+        self.processor.reset()
+
+    def _apply_display(self) -> None:
+        self._update_resolution()
+        self.processor.reconfigure(SpectrumConfig(
+            fft_size=int(self.fft_box.currentData()),
+            window=self.window_box.currentText(),
+            frames_per_update=self.avg_spin.value(),
+            smoothing=self.smooth_spin.value(),
+        ))
+
+    def _update_resolution(self) -> None:
+        rbw = float(self.rate_box.currentData()) / int(self.fft_box.currentData())
+        self.resolution_label.setText(f"{rbw / 1e3:.2f} kHz par case")
+
+    def _on_maxhold(self, enabled: bool) -> None:
+        self.processor.max_hold_enabled = enabled
+        self.processor.reset_max_hold()
+
+    def _apply_levels(self) -> None:
+        self.view.set_levels(self.wf_low.value(), self.wf_high.value())
+
+    def _auto_levels(self) -> None:
+        low, high = self.view.auto_levels()
+        for spin, v in ((self.wf_low, low), (self.wf_high, high)):
+            spin.blockSignals(True)
+            spin.setValue(v)
+            spin.blockSignals(False)
+
+    def _on_tune_requested(self, hz: float) -> None:
+        self.freq_spin.setValue(hz / 1e6)
+
+    # -- boucle d'affichage ----------------------------------------------------
+    def refresh(self) -> None:
+        if self.source is None:
+            return
+        iq = self.source.read_latest(self.processor.samples_needed)
+        if iq is None:
+            return
+        settings = self.source.settings
+        db = self.processor.process(iq)
+        freqs = frequency_axis(settings.center_hz, settings.sample_rate, db.size)
+        self.view.set_axis(freqs)
+        self.view.update_spectrum(db, self.processor.max_hold if self.processor.max_hold_enabled else None)
+
+        f, level = peak(freqs, db)
+        self.peak_status.setText(f"Pic : {f / 1e6:.4f} MHz, {level:.1f} dBFS")
+        sat = saturation_ratio(iq)
+        self.sat_status.setText("SATURATION : baissez les gains" if sat > SATURATION_THRESHOLD else "")
+
+        self._frames += 1
+        now = time.monotonic()
+        if now - self._fps_t0 >= 1.0:
+            self.fps = self._frames / (now - self._fps_t0)
+            self._frames, self._fps_t0 = 0, now
+            rate = self.source.samples_per_second
+            self.rate_status.setText(f"{rate / 1e6:.2f} Méch./s reçus, {self.fps:.0f} images/s")
+
+    def closeEvent(self, event: QtGui.QCloseEvent) -> None:
+        self._save_settings()
+        self.stop()
+        super().closeEvent(event)
