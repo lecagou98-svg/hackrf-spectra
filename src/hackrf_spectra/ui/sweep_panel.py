@@ -103,7 +103,8 @@ class SweepPanel(QtCore.QObject):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.cellDoubleClicked.connect(self._on_table_double_click)
-        self.table.setToolTip("Double-clic : écouter ce signal en mode zoom. « Comparaison » : liste blanche "
+        self.table.setToolTip("Double-clic : écouter ce signal en mode zoom. Clic droit : liste blanche. "
+                              "« Comparaison » : liste blanche "
                               "puis écart à la référence affichée (vert).")
         self.central = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         self.central.addWidget(self.view)

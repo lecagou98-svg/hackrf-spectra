@@ -70,8 +70,9 @@ Mission OSE (panneau de droite, relevés en mode balayage) :
   mission, non exporté). Le relevé couvre tout ce qui a été balayé pendant sa durée,
   y compris avec le plan T6.
 - **Liste blanche** des émetteurs légitimes (sélectionner un signal dans la liste du
-  balayage, puis « Ajouter le signal sélectionné… »), reprise possible d'une mission
-  précédente.
+  balayage, puis « Ajouter le signal sélectionné… » en bas du panneau Mission, ou clic
+  droit sur la ligne), reprise possible d'une mission précédente. Le panneau fermé se
+  rouvre par le menu « Affichage ».
 - **Comparaison** à une référence : celle de la zone (chargée d'office au début d'un
   contrôle ou du balayage final), un relevé hors site ou d'une mission précédente.
   La colonne « Comparaison » de la liste des signaux indique en direct : vert =

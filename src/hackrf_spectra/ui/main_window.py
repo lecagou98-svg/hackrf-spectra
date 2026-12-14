@@ -241,6 +241,33 @@ class MainWindow(QtWidgets.QMainWindow):
                          | QtWidgets.QDockWidget.DockWidgetClosable)
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
         self.mission_dock = dock
+        # Menu pour rouvrir le panneau s'il a été fermé par sa croix.
+        view_menu = self.menuBar().addMenu("Affichage")
+        action = dock.toggleViewAction()
+        action.setText("Panneau Mission OSE")
+        view_menu.addAction(action)
+        # Clic droit sur la liste des signaux : liste blanche.
+        table = self.sweep.table
+        table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        table.customContextMenuRequested.connect(self._on_signal_menu)
+
+    def _on_signal_menu(self, pos: QtCore.QPoint) -> None:
+        table = self.sweep.table
+        row = table.rowAt(pos.y())
+        if row < 0:
+            return
+        table.selectRow(row)
+        menu = QtWidgets.QMenu(self)
+        add = menu.addAction("Ajouter à la liste blanche…")
+        add.setEnabled(self.mission.mission is not None)
+        if self.mission.mission is None:
+            add.setText("Ajouter à la liste blanche… (ouvrez d'abord une mission)")
+        listen = menu.addAction("Écouter en mode zoom")
+        chosen = menu.exec(table.viewport().mapToGlobal(pos))
+        if chosen is add:
+            self.mission._ask_whitelist_add()
+        elif chosen is listen:
+            self.sweep._on_table_double_click(row, 0)
 
     def _mission_problem(self) -> str:
         if not self.sweep_mode:

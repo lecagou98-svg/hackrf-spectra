@@ -128,6 +128,14 @@ def test_full_mission_workflow(win, tmp_path):
     assert p.survey_list.count() == 3 and p.whitelist_list.count() == 1
 
 
+def test_mission_dock_can_be_reopened(win):
+    win.mission_dock.close()
+    action = win.mission_dock.toggleViewAction()
+    assert action.text() == "Panneau Mission OSE"
+    action.trigger()
+    assert not win.mission_dock.isHidden()
+
+
 def test_survey_refused_outside_sweep_mode(win, tmp_path):
     p = win.mission
     p.new_plain("Essai", tmp_path)
