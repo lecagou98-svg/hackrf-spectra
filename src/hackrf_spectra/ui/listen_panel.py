@@ -118,17 +118,16 @@ class ListenPanel(QtCore.QObject):
         self.status_label.setStyleSheet("color: #ffb74d;")
         form.addRow(self.status_label)
 
-        self.step_box.currentIndexChanged.connect(
-            lambda _: self.freq_spin.setSingleStep(self.step_hz / 1e6))
+        self.step_box.currentIndexChanged.connect(self._on_step_changed)
         self.enable_check.toggled.connect(self.enabled_changed)
-        self.enable_check.toggled.connect(lambda _: self.changed.emit())
+        self.enable_check.toggled.connect(self._emit_changed)
         self.mode_box.currentIndexChanged.connect(self._on_mode_changed)
-        self.freq_spin.valueChanged.connect(lambda _: self.changed.emit())
+        self.freq_spin.valueChanged.connect(self._emit_changed)
         self.bw_spin.valueChanged.connect(self._on_bw_changed)
-        self.squelch_spin.valueChanged.connect(lambda _: self.changed.emit())
-        self.volume_slider.valueChanged.connect(lambda _: self.changed.emit())
-        self.beep_check.toggled.connect(lambda _: self.changed.emit())
-        self.beep_spin.valueChanged.connect(lambda _: self.changed.emit())
+        self.squelch_spin.valueChanged.connect(self._emit_changed)
+        self.volume_slider.valueChanged.connect(self._emit_changed)
+        self.beep_check.toggled.connect(self._emit_changed)
+        self.beep_spin.valueChanged.connect(self._emit_changed)
 
     def _build_meter(self) -> None:
         lay = QtWidgets.QHBoxLayout(self.meter)
@@ -213,6 +212,14 @@ class ListenPanel(QtCore.QObject):
         if snap_to_step:
             hz = snap(hz, self.step_hz)
         self.freq_spin.setValue(hz / 1e6)
+
+    # Méthodes plutôt que lambdas : une lambda qui capture ``self`` dans une connexion Qt
+    # peut faire planter Python à la fermeture (ordre de destruction des objets).
+    def _emit_changed(self, *_args) -> None:
+        self.changed.emit()
+
+    def _on_step_changed(self, *_args) -> None:
+        self.freq_spin.setSingleStep(self.step_hz / 1e6)
 
     def _on_mode_changed(self) -> None:
         m = MODE_BY_KEY[self.mode_key]

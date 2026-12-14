@@ -81,8 +81,7 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         self.listen_line = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#66bb6a", width=2),
                                            hoverPen=pg.mkPen("#a5d6a7", width=3))
         self.listen_line.setVisible(False)
-        self.listen_line.sigPositionChangeFinished.connect(
-            lambda line: self.listen_requested.emit(line.value() * 1e6))
+        self.listen_line.sigPositionChangeFinished.connect(self._on_listen_line_moved)
         self.spectrum_plot.addItem(self.listen_line, ignoreBounds=True)
 
         self.waterfall_plot = self.addPlot(row=1, col=0)
@@ -211,6 +210,11 @@ class SpectrumView(pg.GraphicsLayoutWidget):
             self.channel_region.setRegion((low_hz / 1e6, high_hz / 1e6))
             if not self.listen_line.moving:
                 self.listen_line.setValue(listen_hz / 1e6)
+
+    def _on_listen_line_moved(self, line) -> None:
+        # Méthode et non lambda : une lambda capturant self dans cette connexion faisait
+        # planter Python à la fermeture (tests).
+        self.listen_requested.emit(line.value() * 1e6)
 
     def set_center_visible(self, visible: bool) -> None:
         self.center_line.setVisible(visible)
