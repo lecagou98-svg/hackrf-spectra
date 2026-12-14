@@ -225,6 +225,14 @@ Organisation du code :
 - Les empreintes SHA-256 prouvent que les fichiers importés dans Intelliris sont ceux du
   manifeste, pas l'heure du relevé (ce n'est pas un horodatage qualifié).
 
+### Appareils Wi-Fi et Bluetooth
+
+Le panneau Mission importe les fichiers du WiFi Pineapple (JSON Recon), du WiFi Coconut
+(pcap) et de l'appli WiGLE (CSV), puis liste pour chaque relevé les appareils vus dans la
+même pièce au même moment, avec leur fabricant (listes embarquées, sans Internet) et les
+MAC privées signalées. Lecture seule : rien n'est émis. Voir
+[docs/inventaire-appareils.md](docs/inventaire-appareils.md) (limites et procédure d'essai).
+
 ## Licence
 
 GPL-3.0-or-later (voir `LICENSE`). libhackrf est distribuée sous GPL-2.0-or-later.

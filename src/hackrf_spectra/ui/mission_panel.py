@@ -18,6 +18,8 @@ from typing import Callable, Optional
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import __version__
+from ..inventory.model import DeviceWhitelistEntry, local_time
+from ..inventory.readers import TECHNO_LABELS, InventoryFileError
 from ..mission.compare import WhitelistEntry, whitelist_tolerance
 from ..mission.intelliris import MAX_SIGNALS, SURVEY_TYPES, MissionFileError, read_mission_sheet
 from ..mission.model import Mission, Survey, gains_text, iso_now
@@ -48,6 +50,7 @@ class MissionPanel(QtCore.QObject):
         self._survey_start: Optional[dict] = None
         # Zone pour laquelle la référence affichée a été choisie (None : aucune / inconnue).
         self._reference_zone: Optional[str] = None
+        self._import_note = ""
         self.widget = QtWidgets.QWidget()
         self._build()
         self._timer = QtCore.QTimer(self)
@@ -145,6 +148,46 @@ class MissionPanel(QtCore.QObject):
         row.addWidget(self.use_as_ref, 1)
         row.addWidget(self.open_image)
         form.addRow(row)
+
+        form.addRow(_section("Appareils Wi-Fi / Bluetooth (fichiers de vos outils, réception seule)"))
+        self.dev_import = QtWidgets.QPushButton("Importer un fichier (Pineapple, Coconut, WiGLE)…")
+        self.dev_import.setToolTip("JSON Recon du Pineapple, pcap du WiFi Coconut ou CSV de l'appli WiGLE. "
+                                   "Le fichier est lu et copié dans le dossier de mission ; rien n'est émis.")
+        form.addRow(self.dev_import)
+        self.window_spin = QtWidgets.QDoubleSpinBox()
+        self.window_spin.setRange(0.5, 30)
+        self.window_spin.setSingleStep(0.5)
+        self.window_spin.setDecimals(1)
+        self.window_spin.setValue(2)
+        self.window_spin.setSuffix(" min avant et après le relevé")
+        self.window_spin.setToolTip("Un appareil est « présent » s'il a été vu dans la même zone pendant le relevé, "
+                                    "à cette marge près.")
+        form.addRow("Présent si vu", self.window_spin)
+        self.dev_summary = QtWidgets.QLabel()
+        self.dev_summary.setWordWrap(True)
+        form.addRow(self.dev_summary)
+        self.dev_list = QtWidgets.QListWidget()
+        self.dev_list.setMinimumHeight(110)
+        self.dev_list.setToolTip("Appareils vus dans la zone pendant le relevé sélectionné ci-dessus, "
+                                 "les plus proches en fréquence et les plus forts d'abord. "
+                                 "Être présent ne prouve pas être la source du signal.")
+        form.addRow(self.dev_list)
+        self.dev_wl_add = QtWidgets.QPushButton("Liste blanche : appareil sélectionné…")
+        self.dev_wl_manual = QtWidgets.QPushButton("MAC ou nom…")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.dev_wl_add, 1)
+        row.addWidget(self.dev_wl_manual)
+        form.addRow(row)
+        self.dev_wl_list = QtWidgets.QListWidget()
+        self.dev_wl_list.setMaximumHeight(90)
+        form.addRow(self.dev_wl_list)
+        self.dev_wl_remove = QtWidgets.QPushButton("Retirer de la liste blanche")
+        self.dev_open_csv = QtWidgets.QPushButton("Voir l'inventaire complet")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.dev_wl_remove, 1)
+        row.addWidget(self.dev_open_csv)
+        form.addRow(row)
+
         self.export_button = QtWidgets.QPushButton("Exporter le paquet pour Intelliris")
         form.addRow(self.export_button)
         self.export_label = QtWidgets.QLabel()
@@ -167,6 +210,13 @@ class MissionPanel(QtCore.QObject):
         self.open_image.clicked.connect(self._on_open_image)
         self.survey_list.itemDoubleClicked.connect(lambda _item: self._on_open_image())
         self.export_button.clicked.connect(self._on_export)
+        self.dev_import.clicked.connect(self._ask_import_devices)
+        self.window_spin.valueChanged.connect(self._on_window)
+        self.survey_list.currentItemChanged.connect(lambda *_: self._refresh_devices())
+        self.dev_wl_add.clicked.connect(self._ask_device_whitelist_selected)
+        self.dev_wl_manual.clicked.connect(self._ask_device_whitelist_manual)
+        self.dev_wl_remove.clicked.connect(self._on_device_whitelist_remove)
+        self.dev_open_csv.clicked.connect(self._on_open_inventory)
 
     # -- mission -------------------------------------------------------------------
     def new_from_sheet(self, sheet_path: str | Path, parent_dir: str | Path) -> Mission:
@@ -183,6 +233,7 @@ class MissionPanel(QtCore.QObject):
         if self.recorder is not None:
             self.finish_survey()
         self.mission = mission
+        self._import_note = ""
         self.sweep.whitelist = mission.whitelist
         self._remember("mission/last_dir", str(mission.folder.parent))
         self._refresh_mission()
@@ -193,13 +244,20 @@ class MissionPanel(QtCore.QObject):
         m = self.mission
         has = m is not None
         for w in (self.folder_button, self.wl_add, self.wl_remove, self.wl_import, self.use_as_ref,
-                  self.open_image, self.export_button, self.zone_ref_button):
+                  self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.window_spin,
+                  self.dev_wl_add, self.dev_wl_manual, self.dev_wl_remove, self.dev_open_csv):
             w.setEnabled(has)
         if not has:
             self.mission_label.setText("Aucune mission ouverte. Les relevés sont rangés dans le dossier de la mission.")
             self.whitelist_list.clear()
             self.survey_list.clear()
+            self.dev_list.clear()
+            self.dev_wl_list.clear()
+            self.dev_summary.setText("")
             return
+        self.window_spin.blockSignals(True)
+        self.window_spin.setValue(m.window_s / 60)
+        self.window_spin.blockSignals(False)
         lines = [f"<b>{_html(m.name)}</b>"]
         if m.sheet is not None:
             lines.append(f"Dossier Intelliris {_html(m.sheet.dossier)}" + (f", {_html(m.sheet.lieu)}" if m.sheet.lieu else ""))
@@ -213,6 +271,7 @@ class MissionPanel(QtCore.QObject):
         self.zone_box.blockSignals(False)
         self._refresh_whitelist()
         self._refresh_surveys()
+        self._refresh_devices()
 
     def _refresh_whitelist(self) -> None:
         self.whitelist_list.clear()
@@ -545,6 +604,186 @@ class MissionPanel(QtCore.QObject):
             QtWidgets.QMessageBox.warning(self._parent_widget, "Liste blanche", str(exc))
             return
         self.ref_label.setText(f"{n} émetteur(s) ajouté(s) à la liste blanche.")
+
+    # -- appareils Wi-Fi / Bluetooth ------------------------------------------------------------
+    def import_devices(self, path: str | Path, zone: str, clock_offset_s: float = 0.0) -> str:
+        """Importe un fichier de vos outils ; renvoie le compte rendu affiché."""
+        record, result = self.mission.import_devices(path, zone, clock_offset_s)
+        self._refresh_mission()
+        n = len({(o.mac, o.techno) for o in result.observations})
+        text = (f"{record.fichier} ({record.source}) importé pour « {record.zone} » : "
+                f"{n} appareil(s), {len(result.observations)} observation(s).")
+        if result.notes:
+            text += " " + " ".join(result.notes)
+        self._import_note = text
+        self._refresh_devices()
+        return text
+
+    def _inventory_text(self) -> str:
+        inv = self.mission.inventory if self.mission is not None else None
+        if inv is None or not inv.observations:
+            return ("Aucun fichier importé. Importez le JSON Recon du Pineapple, le pcap du Coconut ou le CSV "
+                    "WiGLE de chaque zone, puis sélectionnez un relevé pour voir les appareils présents.")
+        devices = inv.devices()
+        counts: dict[str, int] = {}
+        private = 0
+        for d in devices:
+            counts[d.techno] = counts.get(d.techno, 0) + 1
+            _vendor, kind = d.vendor_and_kind
+            private += "aléatoire" in kind or "privée" in kind
+        parts = ", ".join(f"{v} {TECHNO_LABELS[k]}" for k, v in sorted(counts.items()))
+        return (f"Inventaire : {len(devices)} appareil(s) ({_html(parts)}), dont {private} à adresse privée "
+                f"ou aléatoire probable, {len(inv.imports)} fichier(s) importé(s).")
+
+    def _refresh_devices(self) -> None:
+        self.dev_list.clear()
+        self.dev_wl_list.clear()
+        m = self.mission
+        if m is None:
+            return
+        for e in m.device_whitelist:
+            item = QtWidgets.QListWidgetItem(e.describe())
+            item.setData(QtCore.Qt.UserRole, e)
+            self.dev_wl_list.addItem(item)
+        summary = self._inventory_text()
+        if self._import_note:
+            summary += "<br>" + _html(self._import_note)
+        self.dev_summary.setText(summary)
+        survey = self._selected_survey()
+        if survey is None:
+            return
+        devices = m.devices_for_survey(survey)
+        def strongest(status: str) -> Optional[dict]:
+            sigs = [s for s in survey.signaux if s["statut"] == status]
+            return max(sigs, key=lambda s: s.get("niveau") if s.get("niveau") is not None else -999) if sigs else None
+
+        ref = strongest("SUSPECT")
+        what = "nouveau"
+        if ref is None:
+            ref, what = strongest("INCONNU"), "non identifié"
+        ref_hz = ref["frequenceHz"] if ref else None
+        ranked = m.inventory.ranked(ref_hz, devices) if ref_hz else [("", d) for d in devices]
+        if ref_hz and ranked:
+            head = QtWidgets.QListWidgetItem(_fr(f"Comparés au signal {what} le plus fort : {ref_hz / 1e6:.3f} MHz"))
+            head.setFlags(QtCore.Qt.NoItemFlags)
+            self.dev_list.addItem(head)
+        if not ranked:
+            item = QtWidgets.QListWidgetItem("Aucun appareil importé pour cette zone pendant ce relevé.")
+            item.setFlags(QtCore.Qt.NoItemFlags)
+            self.dev_list.addItem(item)
+            return
+        for rel, d in ranked:
+            text = d.summary()
+            if d.best_rssi is not None:
+                text += f", {d.best_rssi} dBm"
+            text += f" · vu {local_time(d.last)[11:]}"
+            if rel:
+                text = f"[{rel}] {text}"
+            item = QtWidgets.QListWidgetItem(text)
+            item.setData(QtCore.Qt.UserRole, d)
+            if rel:
+                item.setForeground(QtGui.QColor("#ef5350"))
+            self.dev_list.addItem(item)
+
+    def _on_window(self, minutes: float) -> None:
+        if self.mission is None:
+            return
+        self.mission.window_s = minutes * 60
+        self.mission.save()
+        self.mission.write_summary()
+        self._refresh_devices()
+
+    def add_device_whitelist(self, text: str, label: str) -> DeviceWhitelistEntry:
+        entry = DeviceWhitelistEntry.parse(text, label)
+        self.mission.add_device_whitelist(entry)
+        self._refresh_devices()
+        return entry
+
+    def _ask_device_whitelist_selected(self) -> None:
+        item = self.dev_list.currentItem()
+        device = item.data(QtCore.Qt.UserRole) if item is not None else None
+        if device is None:
+            QtWidgets.QMessageBox.information(self._parent_widget, "Liste blanche",
+                                              "Sélectionnez d'abord un appareil dans la liste.")
+            return
+        _vendor, kind = device.vendor_and_kind
+        hint = ""
+        if ("aléatoire" in kind or "privée" in kind) and device.names:
+            hint = ("\n\nCette adresse change souvent : mieux vaut retenir le nom "
+                    f"« {device.names[0]} » (bouton « MAC ou nom… »).")
+        label, ok = QtWidgets.QInputDialog.getText(self._parent_widget, "Liste blanche",
+                                                   f"Appareil légitime {device.mac} :{hint}", text="Box du client")
+        if ok:
+            self.add_device_whitelist(device.mac, label)
+
+    def _ask_device_whitelist_manual(self) -> None:
+        text, ok = QtWidgets.QInputDialog.getText(self._parent_widget, "Liste blanche",
+                                                  "Adresse MAC (AA:BB:CC:DD:EE:FF) ou nom exact (SSID, nom BLE) :")
+        if not ok or not text.strip():
+            return
+        label, ok = QtWidgets.QInputDialog.getText(self._parent_widget, "Liste blanche", "Libellé :",
+                                                   text="Appareil du client")
+        if ok:
+            try:
+                self.add_device_whitelist(text, label)
+            except ValueError as exc:
+                QtWidgets.QMessageBox.warning(self._parent_widget, "Liste blanche", str(exc))
+
+    def _on_device_whitelist_remove(self) -> None:
+        item = self.dev_wl_list.currentItem()
+        if item is None or self.mission is None:
+            return
+        self.mission.remove_device_whitelist(item.data(QtCore.Qt.UserRole))
+        self._refresh_devices()
+
+    def _on_open_inventory(self) -> None:
+        if self.mission is None:
+            return
+        path = self.mission.write_inventory()
+        if path is None:
+            QtWidgets.QMessageBox.information(self._parent_widget, "Inventaire", "Aucun fichier importé pour l'instant.")
+            return
+        self._open_path(path)
+
+    def _ask_import_devices(self) -> None:
+        if self.mission is None:
+            return
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE)",
+            self._recall("mission/last_devices_dir", str(Path.home())),
+            "Fichiers Wi-Fi / Bluetooth (*.json *.pcap *.cap *.csv);;Tous les fichiers (*)")
+        if not path:
+            return
+        self._remember("mission/last_devices_dir", str(Path(path).parent))
+        dialog = QtWidgets.QDialog(self._parent_widget)
+        dialog.setWindowTitle("Importer des appareils")
+        form = QtWidgets.QFormLayout(dialog)
+        info = QtWidgets.QLabel(f"<b>{_html(Path(path).name)}</b><br>Indiquez la pièce où ce fichier a été "
+                                "enregistré, et l'écart d'horloge de l'outil s'il n'est pas à l'heure du PC.")
+        info.setWordWrap(True)
+        form.addRow(info)
+        zone = QtWidgets.QComboBox()
+        zone.setEditable(True)
+        zone.addItems(self.mission.zones)
+        zone.setEditText(self.zone_box.currentText())
+        form.addRow("Zone", zone)
+        offset = QtWidgets.QSpinBox()
+        offset.setRange(-86400, 86400)
+        offset.setSuffix(" s")
+        offset.setValue(int(float(self._recall("mission/last_devices_offset", "0"))))
+        offset.setToolTip("Positif si l'horloge de l'outil AVANCE sur celle du PC (ex. 3600 pour une heure d'avance).")
+        form.addRow("L'outil avance de", offset)
+        buttons = QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.Ok | QtWidgets.QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        form.addRow(buttons)
+        if dialog.exec() != QtWidgets.QDialog.Accepted:
+            return
+        self._remember("mission/last_devices_offset", str(offset.value()))
+        try:
+            self.import_devices(path, zone.currentText(), offset.value())
+        except (InventoryFileError, OSError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(self._parent_widget, "Import", f"Import impossible : {exc}")
 
     # -- relevés et export --------------------------------------------------------------------
     def _selected_survey(self) -> Optional[Survey]:
