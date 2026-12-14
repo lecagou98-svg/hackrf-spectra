@@ -5,10 +5,10 @@ from __future__ import annotations
 import datetime as _dt
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..dsp.bandplan import PRESETS, T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, band_name, t6_windows
 from ..dsp.detection import Persistence, SignalTracker, detect, noise_floor, noise_guard_db
@@ -16,6 +16,7 @@ from ..dsp.sweep import (SWEEP_FREQ_MAX_MHZ, TUNE_STEP_MHZ, SweepFrame, SweepPla
                          burst_intercept_probability, repeated_intercept_probability)
 from ..hw.sweep_source import SweepSource
 from ..io.sweep_csv import SweepCsvWriter, default_filename, read_sweep_csv
+from ..mission.compare import DEFAULT_MARGIN_DB, LEGITIME, STATUS_LABELS, SUSPECT, WhitelistEntry, classify
 from .spectrum_view import SpectrumView
 
 BIN_WIDTHS_HZ = (10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000)
@@ -28,7 +29,10 @@ NO_DATA_DB = -140.0
 STEP_EDGE_NOTE = "⚠ début de pas : artefact possible"
 
 COLUMNS = ("Fréquence (MHz)", "Crête (dB)", "Actuel (dB)", "Marge (dB)", "Largeur (kHz)",
-           "Vu (fois)", "Activité", "Première", "Dernière", "Bande (indicatif)")
+           "Vu (fois)", "Activité", "Première", "Dernière", "Comparaison", "Bande (indicatif)")
+STATUS_COL = COLUMNS.index("Comparaison")
+BAND_COL = COLUMNS.index("Bande (indicatif)")
+ROW_COLORS = {SUSPECT: QtGui.QColor(239, 83, 80, 90), LEGITIME: QtGui.QColor(102, 187, 106, 70)}
 
 
 def _fmt_time(ts: float) -> str:
@@ -61,6 +65,7 @@ class SweepPanel(QtCore.QObject):
 
     tune_requested = QtCore.Signal(float)     # double-clic : ouvrir en zoom
     plan_changed = QtCore.Signal()
+    reception_stopped = QtCore.Signal()
 
     def __init__(self, parent: Optional[QtWidgets.QWidget] = None):
         super().__init__(parent)
@@ -69,6 +74,14 @@ class SweepPanel(QtCore.QObject):
         self.persistence = Persistence()
         self.writer: Optional[SweepCsvWriter] = None
         self.reference = None
+        self.reference_name: Optional[str] = None
+        # Liste blanche et marge de comparaison (fournies par le panneau Mission).
+        self.whitelist: list[WhitelistEntry] = []
+        self.margin_db = DEFAULT_MARGIN_DB
+        # Destinataires des tranches de 5 MHz (fil de traitement) : enregistrement CSV, relevé de mission.
+        self._sinks: tuple[Callable, ...] = ()
+        # Vrai pendant un relevé de mission : la liste n'est pas vidée quand la plage change.
+        self.keep_signals = False
         self._floor: Optional[np.ndarray] = None
         self._display: Optional[np.ndarray] = None
         self._table_t = 0.0
@@ -92,7 +105,9 @@ class SweepPanel(QtCore.QObject):
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.cellDoubleClicked.connect(self._on_table_double_click)
-        self.table.setToolTip("Double-clic : écouter ce signal en mode zoom")
+        self.table.setToolTip("Double-clic : écouter ce signal en mode zoom. Clic droit : liste blanche. "
+                              "« Comparaison » : liste blanche "
+                              "puis écart à la référence affichée (vert).")
         self.central = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         self.central.addWidget(self.view)
         self.central.addWidget(self.table)
@@ -258,6 +273,8 @@ class SweepPanel(QtCore.QObject):
     # -- vue ---------------------------------------------------------------------
     def _goto(self) -> None:
         f = self.goto_spin.value() * 1e6
+        if f <= 0:  # pas encore de fréquence choisie : ne pas envoyer la vue autour de 0 MHz
+            return
         half = float(self.goto_span.currentData()) / 2
         self.view.show_range(f - half, f + half)
 
@@ -284,13 +301,23 @@ class SweepPanel(QtCore.QObject):
     def _on_preset(self) -> None:
         p = self.preset_box.currentData()
         if p is not None:
+            self._clear_for_new_range()
             self.set_range(p.low_mhz, p.high_mhz, p.bin_hz)
 
     def _on_range_edited(self) -> None:
         self.preset_box.blockSignals(True)
         self.preset_box.setCurrentIndex(0)
         self.preset_box.blockSignals(False)
+        self._clear_for_new_range()
         self._plan_updated()
+
+    def _clear_for_new_range(self) -> None:
+        """Plage changée à la main : les signaux de l'ancienne plage ne restent pas dans la liste.
+
+        Sauf pendant le plan T6 ou un relevé de mission, qui couvrent plusieurs plages.
+        """
+        if not self.keep_signals and not self._t6_timer.isActive():
+            self.clear_signals()
 
     def plan(self) -> SweepPlan:
         lo, hi = self.start_spin.value(), self.stop_spin.value()
@@ -312,13 +339,15 @@ class SweepPanel(QtCore.QObject):
         self.plan_label.setText(text)
         if self.source is not None and self.source.running:
             self._reconfigure(plan)
-        self.plan_changed.emit()
+        else:
+            self.plan_changed.emit()
 
     def _reconfigure(self, plan: SweepPlan) -> None:
         self.source.configure(plan)
         if self.writer is not None:
             self.writer.plan = plan
         self._reset_view()
+        self.plan_changed.emit()
 
     # -- marche / arrêt ------------------------------------------------------------
     def attach(self, source: Optional[SweepSource]) -> None:
@@ -328,10 +357,21 @@ class SweepPanel(QtCore.QObject):
             self._stop_recording()
             self.t6_button.setChecked(False)
             self.poi_label.setText("Balayage arrêté")
+            self.reception_stopped.emit()
             return
-        if self.writer is not None:
-            source.on_segments = self.writer.write_segments
+        source.on_segments = self._dispatch_segments
         self._reset_view()
+
+    # -- destinataires des tranches ---------------------------------------------------
+    def _dispatch_segments(self, ts, f, lo, hi) -> None:
+        for sink in self._sinks:  # tuple : remplacé d'un bloc par l'interface, jamais modifié sur place
+            sink(ts, f, lo, hi)
+
+    def add_sink(self, sink: Callable) -> None:
+        self._sinks = self._sinks + (sink,)
+
+    def remove_sink(self, sink: Callable) -> None:
+        self._sinks = tuple(x for x in self._sinks if x != sink)
 
     def _reset_view(self) -> None:
         self.persistence.reset()
@@ -436,6 +476,8 @@ class SweepPanel(QtCore.QObject):
         floor = self._floor
         freqs = self.source.assembler.freqs if self.source and self.source.assembler else None
         for r, s in enumerate(sigs):
+            status, comment = self.signal_status(s.freq_hz, s.max_db, s.width_hz)
+            compare = "" if (status == "INCONNU" and not comment) else f"{STATUS_LABELS[status]}" + (f" : {comment}" if comment else "")
             margin = ""
             if floor is not None and freqs is not None and freqs.size == floor.size:
                 i = int(np.clip(np.searchsorted(freqs, s.freq_hz), 0, freqs.size - 1))
@@ -443,7 +485,8 @@ class SweepPanel(QtCore.QObject):
             values = (f"{s.freq_hz / 1e6:.4f}", f"{s.max_db:.1f}",
                       f"{s.level_db:.1f}" if s.present else "—", margin, f"{s.width_hz / 1e3:.0f}",
                       str(s.hits), _pct(s.occupancy) if s.occupancy > 0.0005 else "< 0,1 %", _fmt_time(s.first_seen), _fmt_time(s.last_seen),
-                      self._band_text(s.freq_hz))
+                      compare, self._band_text(s.freq_hz))
+            color = ROW_COLORS.get(status)
             for c, v in enumerate(values):
                 item = self.table.item(r, c)
                 if item is None:
@@ -451,6 +494,24 @@ class SweepPanel(QtCore.QObject):
                     self.table.setItem(r, c, item)
                 item.setText(v)
                 item.setData(QtCore.Qt.UserRole, s.freq_hz)
+                item.setData(QtCore.Qt.UserRole + 1, s.width_hz)
+                item.setBackground(color if color is not None else QtGui.QBrush())
+
+    def signal_status(self, freq_hz: float, level_db: float, width_hz: float) -> tuple[str, str]:
+        """Statut (LEGITIME / SUSPECT / INCONNU) d'après la liste blanche et la référence affichée."""
+        ref = self.reference
+        return classify(freq_hz, level_db, width_hz, self.whitelist,
+                        ref.freqs if ref is not None else None, ref.max_db if ref is not None else None,
+                        self.margin_db)
+
+    def selected_signal(self) -> Optional[tuple[float, float]]:
+        """Fréquence et largeur (Hz) du signal sélectionné dans la liste."""
+        rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
+        row = rows[0].row() if rows else self.table.currentRow()
+        item = self.table.item(row, 0) if row >= 0 else None
+        if item is None:
+            return None
+        return float(item.data(QtCore.Qt.UserRole)), float(item.data(QtCore.Qt.UserRole + 1) or 0.0)
 
     def _band_text(self, freq_hz: float) -> str:
         text = band_name(freq_hz)
@@ -535,14 +596,12 @@ class SweepPanel(QtCore.QObject):
     def start_recording(self, path: str | Path) -> None:
         self._stop_recording()
         self.writer = SweepCsvWriter(path, self.source.plan if self.source else self.plan())
-        if self.source is not None:
-            self.source.on_segments = self.writer.write_segments
+        self.add_sink(self.writer.write_segments)
         self.file_label.setText(f"Enregistrement : {Path(path).name}")
 
     def _stop_recording(self) -> None:
         if self.writer is not None:
-            if self.source is not None:
-                self.source.on_segments = None
+            self.remove_sink(self.writer.write_segments)
             self.writer.close()
             self.file_label.setText(f"Enregistré : {self.writer.path.name} ({self.writer.lines} lignes)")
             self.writer = None
@@ -569,12 +628,16 @@ class SweepPanel(QtCore.QObject):
     def set_reference(self, path: Optional[str | Path]) -> None:
         if path is None:
             self.reference = None
+            self.reference_name = None
             self.view.set_reference(None, None)
             self.file_label.setText("")
+            self._update_table()
             return
         rec = read_sweep_csv(path)
         self.reference = rec
+        self.reference_name = Path(path).name
         self.view.set_reference(rec.freqs, rec.max_db)
+        self._update_table()
         self.file_label.setText(f"Référence (vert) : {Path(path).name}, {rec.lines} lignes, crête par case")
 
     def _load_reference(self) -> None:

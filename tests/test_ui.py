@@ -107,6 +107,7 @@ def test_device_info_failure_does_not_block_start(app, tmp_path):
 from hackrf_spectra.hw.source import SimulatedEmitter as _Em  # noqa: E402
 from hackrf_spectra.hw.sweep_source import SimulatedSweepSource  # noqa: E402
 from hackrf_spectra.ui.main_window import MODE_SWEEP, MODE_ZOOM  # noqa: E402
+from hackrf_spectra.ui.sweep_panel import BAND_COL  # noqa: E402
 
 
 @pytest.fixture
@@ -150,7 +151,7 @@ def test_sweep_mode_detects_and_lists_signal(sweep_window):
     w.sweep._update_table()
     freqs = [float(w.sweep.table.item(r, 0).text()) for r in range(w.sweep.table.rowCount())]
     assert any(abs(f - 2437.0) < 0.2 for f in freqs)
-    bands = [w.sweep.table.item(r, 9).text() for r in range(w.sweep.table.rowCount())]
+    bands = [w.sweep.table.item(r, BAND_COL).text() for r in range(w.sweep.table.rowCount())]
     assert any("2,4 GHz" in b for b in bands)
     assert w.sweep.view.unit == "dB"
     w.stop()

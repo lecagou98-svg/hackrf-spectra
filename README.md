@@ -3,8 +3,9 @@
 Analyseur de spectre pour PC (Windows et Ubuntu) destiné au HackRF One : fréquence en
 abscisse, niveau en dBFS en ordonnée, avec waterfall.
 
-État actuel (v0.3, étape 4) : mode zoom (temps réel) avec écoute et niveau du canal,
-et mode balayage large bande.
+État actuel (v0.5, étape 5) : mode zoom (temps réel) avec écoute et niveau du canal,
+mode balayage large bande, et relevés de mission OSE par pièce avec échange de
+fichiers avec Intelliris Gestion.
 
 Mode zoom :
 
@@ -53,8 +54,39 @@ le même que `hackrf_sweep`) :
   dans le canal.
 - L'écoute est toujours désactivée au démarrage du logiciel ; rien n'est enregistré.
 
-Prévu ensuite : fonctions OSE (dossier de mission, comparaison chiffrée à une
-référence, export du suivi de niveau).
+Mission OSE (panneau de droite, relevés en mode balayage) :
+
+- Dossier de mission créé à partir de la **fiche de mission Intelliris** (fichier
+  `fiche-mission-<dossier>.json` : dossier, fiche, bien, lieu, zones) ou sans fiche.
+  Choisissez de préférence un emplacement sur la clé chiffrée.
+- Relevés horodatés **par zone** : empreinte de référence, balayage de contrôle,
+  balayage final, localisation. L'antenne, les gains, l'ampli du HackRF et l'ampli
+  externe 20 dB sont notés dans chaque relevé et dans le nom des fichiers, selon le
+  guide : `AAAA-MM-JJ_salle_antenne_gains` + type + heure, par exemple
+  `2026-12-14_bureau-de-direction_telescopique-40-mhz-6-ghz_L16-G20-A0-E20_REF_093012`.
+- Chaque relevé produit une **image PNG** (crête, référence en vert, signaux classés),
+  un **CSV de la crête** au format `hackrf_sweep` (une ligne par tranche de 5 MHz) et
+  le **CSV brut** de tous les balayages (`…_brut.csv`, gardé dans le dossier de
+  mission, non exporté). Le relevé couvre tout ce qui a été balayé pendant sa durée,
+  y compris avec le plan T6.
+- **Liste blanche** des émetteurs légitimes (sélectionner un signal dans la liste du
+  balayage, puis « Ajouter le signal sélectionné… » en bas du panneau Mission, ou clic
+  droit sur la ligne), reprise possible d'une mission précédente. Le panneau fermé se
+  rouvre par le menu « Affichage ».
+- **Comparaison** à une référence : celle de la zone (chargée d'office au début d'un
+  contrôle ou du balayage final), un relevé hors site ou d'une mission précédente.
+  La colonne « Comparaison » de la liste des signaux indique en direct : vert =
+  légitime, rouge = **nouveau / suspect** (absent de la référence ou plus fort qu'elle
+  de la marge choisie, 6 dB par défaut), sans couleur = non identifié mais déjà présent.
+- `synthese-signaux.csv` (séparateur « ; », s'ouvre dans Excel) : tous les signaux de
+  tous les relevés, pour le rapport.
+- **Export pour Intelliris** : dossier `paquet-intelliris_…` avec `manifeste.json`
+  (format `hackrf-spectra-releves` v1, dates ISO avec fuseau, SHA-256 de chaque
+  fichier), les PNG et les CSV de crête. Dans Intelliris : « Importer des relevés »,
+  puis sélectionner tous les fichiers du dossier.
+
+Arrêter la réception (ou passer en mode zoom) termine le relevé en cours : ce qui a été
+reçu est enregistré.
 
 Le logiciel ne fait que recevoir : il n'émet jamais.
 
@@ -123,6 +155,7 @@ Organisation du code :
 | `src/hackrf_spectra/dsp/bandplan.py` | Plan de bandes français indicatif, plan T6 |
 | `src/hackrf_spectra/hw/sweep_source.py` | Sources de balayage HackRF et simulée |
 | `src/hackrf_spectra/io/sweep_csv.py` | Lecture/écriture CSV au format `hackrf_sweep` |
+| `src/hackrf_spectra/mission/` | Mission OSE : relevés, liste blanche, comparaison, image, échange Intelliris |
 | `src/hackrf_spectra/ui/` | Fenêtre PySide6, spectre et waterfall pyqtgraph |
 
 ## Notes de mesure
@@ -170,6 +203,20 @@ Organisation du code :
 - La détection compare chaque case au niveau médian du bruit local. Avec des cases
   fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
   (valeur affichée dans le panneau).
+
+### Mission OSE
+
+- Les niveaux ne sont pas étalonnés : la comparaison n'a de sens qu'entre relevés faits
+  avec le même HackRF, la même antenne et les mêmes gains. Le logiciel note dans le
+  relevé si les gains ont été modifiés pendant sa durée.
+- Les signaux d'un relevé sont ceux de la liste de détection pendant sa durée (la liste
+  est vidée au début du relevé). Un signal « vu 1 fois » près du bruit peut être une
+  fausse détection : le nombre de passages est indiqué dans le commentaire.
+- Un émetteur qui n'émet pas pendant le relevé n'apparaît pas, et un micro GSM/4G peut
+  se confondre avec les réseaux mobiles : le logiciel ne remplace pas les autres
+  contrôles de la méthode.
+- Les empreintes SHA-256 prouvent que les fichiers importés dans Intelliris sont ceux du
+  manifeste, pas l'heure du relevé (ce n'est pas un horodatage qualifié).
 
 ## Licence
 

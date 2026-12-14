@@ -15,6 +15,7 @@ from ..hw.listener import Listener
 from ..hw.source import HackRFSource, SimulatedSource, Source, TunerSettings
 from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGains, SweepSource
 from .listen_panel import ListenPanel
+from .mission_panel import MissionPanel
 from .spectrum_view import SpectrumView
 from .sweep_panel import SweepPanel
 
@@ -75,6 +76,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.listen.enabled_changed.connect(self._on_listen_enabled)
         self.sweep = SweepPanel(self)
         self.sweep.tune_requested.connect(self._on_sweep_tune)
+        self.device: Optional[dict] = None
+        self.mission = MissionPanel(self.sweep, self, can_record=self._mission_problem,
+                                    device_info=lambda: self.device, settings=self._settings)
         self.zoom_page = QtWidgets.QSplitter(QtCore.Qt.Vertical)
         self.zoom_page.addWidget(self.view)
         self.zoom_page.addWidget(self.listen.meter)
@@ -86,6 +90,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.central_stack.addWidget(self.sweep.central)
         self.setCentralWidget(self.central_stack)
         self._build_controls()
+        self._build_mission_dock()
+        self._protect_from_wheel(self.controls_scroll)
+        self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
         self._load_settings()
         self._apply_display()
@@ -215,7 +222,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.wf_high.valueChanged.connect(self._apply_levels)
         self.wf_auto.clicked.connect(self._auto_levels)
 
-        scroll = QtWidgets.QScrollArea()
+        scroll = self.controls_scroll = QtWidgets.QScrollArea()
         scroll.setWidget(panel)
         scroll.setWidgetResizable(True)
         dock = QtWidgets.QDockWidget("Réglages", self)
@@ -224,6 +231,73 @@ class MainWindow(QtWidgets.QMainWindow):
         dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable)
         self.addDockWidget(QtCore.Qt.LeftDockWidgetArea, dock)
         self._update_resolution()
+
+    def _build_mission_dock(self) -> None:
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(self.mission.widget)
+        scroll.setWidgetResizable(True)
+        dock = QtWidgets.QDockWidget("Mission OSE", self)
+        dock.setObjectName("mission")
+        dock.setWidget(scroll)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.mission_dock = dock
+        # Menu pour rouvrir le panneau s'il a été fermé par sa croix.
+        view_menu = self.menuBar().addMenu("Affichage")
+        action = dock.toggleViewAction()
+        action.setText("Panneau Mission OSE")
+        view_menu.addAction(action)
+        # Clic droit sur la liste des signaux : liste blanche.
+        table = self.sweep.table
+        table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
+        table.customContextMenuRequested.connect(self._on_signal_menu)
+
+    def _on_signal_menu(self, pos: QtCore.QPoint) -> None:
+        table = self.sweep.table
+        row = table.rowAt(pos.y())
+        if row < 0:
+            return
+        table.selectRow(row)
+        menu = QtWidgets.QMenu(self)
+        add = menu.addAction("Ajouter à la liste blanche…")
+        add.setEnabled(self.mission.mission is not None)
+        if self.mission.mission is None:
+            add.setText("Ajouter à la liste blanche… (ouvrez d'abord une mission)")
+        listen = menu.addAction("Écouter en mode zoom")
+        chosen = menu.exec(table.viewport().mapToGlobal(pos))
+        if chosen is add:
+            self.mission._ask_whitelist_add()
+        elif chosen is listen:
+            self.sweep._on_table_double_click(row, 0)
+
+    def _protect_from_wheel(self, root: QtWidgets.QWidget) -> None:
+        """La molette fait défiler le panneau sans changer une liste ou un nombre survolé par hasard.
+
+        Il faut cliquer dans le champ pour le régler à la molette (évite de changer le gain ou
+        la vue pendant un relevé en faisant défiler les réglages).
+        """
+        for w in root.findChildren(QtWidgets.QComboBox) + root.findChildren(QtWidgets.QAbstractSpinBox):
+            w.setFocusPolicy(QtCore.Qt.StrongFocus)
+            w.installEventFilter(self)
+
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if (event.type() == QtCore.QEvent.Wheel and isinstance(obj, (QtWidgets.QComboBox, QtWidgets.QAbstractSpinBox))
+                and not obj.hasFocus()):
+            parent = obj.parentWidget()
+            while parent is not None and not isinstance(parent, QtWidgets.QScrollArea):
+                parent = parent.parentWidget()
+            if parent is not None:
+                QtCore.QCoreApplication.sendEvent(parent.verticalScrollBar(), event)
+            return True
+        return super().eventFilter(obj, event)
+
+    def _mission_problem(self) -> str:
+        if not self.sweep_mode:
+            return "Les relevés se font en mode « Balayage large bande » : changez de mode, puis démarrez la réception."
+        if self.sweep_source is None:
+            return "Démarrez d'abord la réception (bouton « Démarrer »)."
+        return ""
 
     @staticmethod
     def _section(title: str) -> QtWidgets.QLabel:
@@ -261,6 +335,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.wf_high.setValue(float(s.value("wf_high", -20.0)))
         self.sweep.load_settings(s)
         self.listen.load_settings(s)
+        self.mission.load_settings(s)
         self.mode_box.setCurrentText(s.value("mode", MODE_ZOOM))
         # L'ampli RF n'est jamais réactivé automatiquement au démarrage.
 
@@ -280,6 +355,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue("mode", self.mode_box.currentText())
         self.sweep.save_settings(s)
         self.listen.save_settings(s)
+        self.mission.save_settings(s)
         s.sync()
 
     # -- source ----------------------------------------------------------------
@@ -338,7 +414,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.sweep.attach(self.sweep_source)
         elif self.listen.enabled:
             self._start_listener()
+        self.device = None
         if info:
+            self.device = {"modele": info.board, "numeroSerie": info.serial, "firmware": info.firmware}
             text = f"{info.board}\nFirmware : {info.firmware}"
             if info.serial and info.serial != "-":
                 text += f"\nN° de série : …{info.serial[-8:]}"
@@ -623,6 +701,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self._save_settings()
+        self.mission.shutdown()
         self.sweep.shutdown()
         self.stop()
         super().closeEvent(event)
