@@ -352,6 +352,9 @@ class MissionPanel(QtCore.QObject):
                 continue
             status, comment = self.sweep.signal_status(s.freq_hz, s.max_db, s.width_hz)
             extra = f"vu {s.hits} fois, largeur {s.width_hz / 1e3:.0f} kHz"
+            plan = self.sweep.source.plan if self.sweep.source is not None else None
+            if plan is not None and plan.near_step_start(s.freq_hz):
+                extra += " ; début de pas de 20 MHz : artefact possible, à vérifier en décalant la plage"
             out.append({"frequenceHz": int(round(s.freq_hz)), "niveau": round(float(s.max_db), 1), "statut": status,
                         "commentaire": _fr(f"{comment} ; {extra}" if comment else extra)[:500]})
         order = {"SUSPECT": 0, "INCONNU": 1, "LEGITIME": 2}
