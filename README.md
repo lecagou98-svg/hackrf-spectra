@@ -65,6 +65,8 @@ bien détecté.
    pip install .
    hackrf-spectra
    ```
+   Pour une mise à jour (nouveau ZIP), utilisez
+   `pip install --force-reinstall --no-deps .` : sinon pip peut garder l'ancienne copie.
    Lancez toujours le logiciel depuis « radioconda Prompt » : c'est là qu'il trouve
    libhackrf. Ailleurs, indiquez le chemin complet de la DLL dans la variable
    `HACKRF_SPECTRA_LIBHACKRF`.
