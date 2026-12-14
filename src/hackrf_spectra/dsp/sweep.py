@@ -140,6 +140,19 @@ class SweepPlan:
             offset += (hi_hz - lo_hz) // SEGMENT_HZ * self.bins_per_segment
         return None
 
+    def near_step_start(self, freq_hz: float) -> bool:
+        """Vrai si ``freq_hz`` tombe dans les premières cases d'un pas de 20 MHz.
+
+        Essais sur H4M : des raies rares et parasites y apparaissent (début de bloc
+        après un saut d'accord). On les signale au lieu de les masquer.
+        """
+        margin = max(50e3, 1.5 * self.bin_width)
+        for lo, hi in self.ranges_mhz:
+            lo_hz, hi_hz = lo * 1e6, hi * 1e6
+            if lo_hz <= freq_hz < hi_hz:
+                return (freq_hz - lo_hz) % (TUNE_STEP_MHZ * 1e6) < margin
+        return False
+
     def observation_seconds(self) -> float:
         """Durée d'échantillons analysée par passage sur une tranche."""
         return analysis_frames(self.fft_size) * self.fft_size / SWEEP_SAMPLE_RATE

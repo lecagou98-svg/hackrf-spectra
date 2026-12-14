@@ -119,3 +119,14 @@ def test_threaded_simulated_source_produces_sweeps():
     finally:
         src.stop()
     assert not src.running
+
+
+def test_step_start_flag():
+    plan = SweepPlan.create([(2410, 2510)], 10_000)
+    assert plan.near_step_start(2410.0349e6)
+    assert plan.near_step_start(2430.005e6)
+    assert not plan.near_step_start(2437e6)
+    assert not plan.near_step_start(2600e6)
+    wide = SweepPlan.create([(1, 6000)], 1_000_000)
+    assert wide.near_step_start(1.5e6)
+    assert not wide.near_step_start(100e6)

@@ -126,6 +126,8 @@ Organisation du code :
 - Comme `hackrf_sweep`, seule la fin de chaque bloc reçu est analysée (une FFT). Analyser
   davantage du bloc faisait apparaître une raie parasite en début de chaque pas de
   20 MHz (début de bloc probablement pas stabilisé après le changement de fréquence).
+  Des détections rares peuvent subsister dans les premières cases d'un pas : la liste
+  les signale « début de pas : artefact possible ».
 - La détection compare chaque case au niveau médian du bruit local. Avec des cases
   fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
   (valeur affichée dans le panneau).

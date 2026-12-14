@@ -25,6 +25,7 @@ DISPLAY_MEAN = "Moyenne des balayages"
 CUSTOM_PRESET = "Plage libre"
 TABLE_REFRESH_S = 0.5
 NO_DATA_DB = -140.0
+STEP_EDGE_NOTE = "⚠ début de pas : artefact possible"
 
 COLUMNS = ("Fréquence (MHz)", "Crête (dB)", "Actuel (dB)", "Marge (dB)", "Largeur (kHz)",
            "Vu (fois)", "Activité", "Première", "Dernière", "Bande (indicatif)")
@@ -442,7 +443,7 @@ class SweepPanel(QtCore.QObject):
             values = (f"{s.freq_hz / 1e6:.4f}", f"{s.max_db:.1f}",
                       f"{s.level_db:.1f}" if s.present else "—", margin, f"{s.width_hz / 1e3:.0f}",
                       str(s.hits), _pct(s.occupancy) if s.occupancy > 0.0005 else "< 0,1 %", _fmt_time(s.first_seen), _fmt_time(s.last_seen),
-                      band_name(s.freq_hz))
+                      self._band_text(s.freq_hz))
             for c, v in enumerate(values):
                 item = self.table.item(r, c)
                 if item is None:
@@ -450,6 +451,13 @@ class SweepPanel(QtCore.QObject):
                     self.table.setItem(r, c, item)
                 item.setText(v)
                 item.setData(QtCore.Qt.UserRole, s.freq_hz)
+
+    def _band_text(self, freq_hz: float) -> str:
+        text = band_name(freq_hz)
+        plan = self.source.plan if self.source is not None else None
+        if plan is not None and plan.near_step_start(freq_hz):
+            text = STEP_EDGE_NOTE + (f" · {text}" if text else "")
+        return text
 
     def clear_signals(self) -> None:
         self.tracker.reset()
