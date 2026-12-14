@@ -207,6 +207,29 @@ def test_t6_plan_selects_windows(sweep_window):
     w.sweep.t6_button.setChecked(False)
 
 
+def test_complement_plan_runs_and_keeps_t6_checks(sweep_window):
+    w = sweep_window
+    assert w.start()
+    w.sweep.t6_list.item(0).setCheckState(QtCore.Qt.Checked)
+    w.sweep.select_plan("4G5G")
+    assert w.sweep.t6_list.count() == 14
+    assert w.sweep.t6_button.text() == "Lancer le plan 4G/5G"
+    w.sweep.t6_button.setChecked(True)
+    assert w.sweep_source.plan.ranges_mhz == ((700, 720),)
+    w.sweep._t6_remaining = 1
+    w.sweep._t6_tick()
+    assert w.sweep.t6_list.item(0).checkState() == QtCore.Qt.Checked
+    assert w.sweep_source.plan.ranges_mhz == ((720, 740),)
+    # Changer de plan arrête le plan en cours et retrouve les cases cochées de chaque plan.
+    w.sweep.select_plan("T6")
+    assert not w.sweep._t6_timer.isActive()
+    assert w.sweep.t6_list.count() == 22
+    assert w.sweep.t6_list.item(0).checkState() == QtCore.Qt.Checked
+    w.sweep.select_plan("4G5G")
+    assert w.sweep.t6_list.item(0).checkState() == QtCore.Qt.Checked
+    assert w.sweep.t6_list.item(1).checkState() == QtCore.Qt.Unchecked
+
+
 def test_sweep_settings_saved(sweep_window):
     w = sweep_window
     w.sweep.set_range(863, 870, 25_000)

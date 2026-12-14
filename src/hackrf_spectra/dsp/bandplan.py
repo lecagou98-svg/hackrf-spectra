@@ -120,14 +120,27 @@ T6_BANDS: tuple[tuple[str, float, float, Optional[int]], ...] = (
     ("2,4 GHz", 2400, 2483.5, 5),
     ("FPV Detect (5,6–5,9 GHz)", 5600, 5900, None),  # une seule plage balayée
 )
+# Complément 4G/5G (fiche de déroulé OSE, § 5.2) : voies montantes des bandes mobiles
+# françaises absentes du plan T6 (attributions Arcep en métropole), plus le Wi-Fi 5 GHz.
+# Les voies montantes 900 et 1800 MHz sont déjà dans le plan T6.
+COMPLEMENT_BANDS: tuple[tuple[str, float, float, Optional[int]], ...] = (
+    ("700 MHz montant (4G/5G)", 700, 740, 2),       # 703–733 MHz
+    ("800 MHz montant (4G)", 832, 872, 2),          # 832–862 MHz
+    ("2,1 GHz montant (3G/4G/5G)", 1920, 1980, 3),  # 1920–1980 MHz
+    ("2,6 GHz montant (4G)", 2500, 2580, 4),        # 2500–2570 MHz
+    ("5G 3,5 GHz (TDD)", 3400, 3800, None),
+    ("Wi-Fi 5 GHz bas", 5150, 5350, None),
+    ("Wi-Fi 5 GHz haut", 5470, 5730, None),         # 5470–5725 MHz
+)
+
 T6_REFERENCE_SECONDS = 30
 T6_SWEEP_SECONDS = 120
 
 
-def t6_windows() -> list[PlanWindow]:
-    """Fenêtres de la fiche T6 : 20 MHz chacune, sauf FPV balayée d'un bloc."""
+def plan_windows(bands: tuple[tuple[str, float, float, Optional[int]], ...]) -> list[PlanWindow]:
+    """Fenêtres de 20 MHz (``count`` par bande), ou la bande d'un bloc si ``count`` vaut None."""
     out = []
-    for name, lo, hi, count in T6_BANDS:
+    for name, lo, hi, count in bands:
         if count is None:
             out.append(PlanWindow(name, int(lo), int(hi)))
             continue
@@ -135,3 +148,28 @@ def t6_windows() -> list[PlanWindow]:
             a = int(lo) + 20 * k
             out.append(PlanWindow(name, a, a + 20))
     return out
+
+
+def t6_windows() -> list[PlanWindow]:
+    """Fenêtres de la fiche T6 : 20 MHz chacune, sauf FPV balayée d'un bloc."""
+    return plan_windows(T6_BANDS)
+
+
+def complement_windows() -> list[PlanWindow]:
+    """Complément 4G/5G : voies montantes hors plan T6 et Wi-Fi 5 GHz."""
+    return plan_windows(COMPLEMENT_BANDS)
+
+
+@dataclass(frozen=True)
+class ScanPlan:
+    key: str
+    name: str
+    short: str
+    windows: tuple[PlanWindow, ...]
+
+
+# Plans automatiques proposés dans le panneau de balayage.
+SCAN_PLANS: tuple[ScanPlan, ...] = (
+    ScanPlan("T6", "Fiche T6 (22 fenêtres)", "T6", tuple(t6_windows())),
+    ScanPlan("4G5G", "Complément 4G/5G et Wi-Fi 5 GHz (14 fenêtres)", "4G/5G", tuple(complement_windows())),
+)
