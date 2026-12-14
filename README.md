@@ -33,6 +33,10 @@ le même que `hackrf_sweep`) :
 - Durée de balayage mesurée et probabilité d'interception des salves courtes affichées.
 - Plan de balayage de la fiche T6 : 22 fenêtres de 20 MHz parcourues automatiquement
   (30 s en référence, 2 min en balayage), cochées au fur et à mesure.
+- Second plan automatique « Complément 4G/5G et Wi-Fi 5 GHz » (14 fenêtres) : voies
+  montantes 700, 800, 2100 et 2600 MHz, 5G 3,5 GHz et Wi-Fi 5 GHz, absentes du plan T6.
+  Choix du plan dans la liste « Plan » ; faire les deux dans le même relevé donne une
+  empreinte complète.
 - Enregistrement au format CSV de `hackrf_sweep` et affichage d'un relevé de référence
   (fait avec ce logiciel ou avec `hackrf_sweep`).
 

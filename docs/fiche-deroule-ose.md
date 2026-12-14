@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 1, décembre 2026, pour HackRF Spectra v0.5 (HackRF One / PortaPack H4M en mode HackRF).
+Version 2, décembre 2026, pour HackRF Spectra v0.5 (avec le plan « Complément 4G/5G ») (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne.
 
 Cette fiche dit **quoi faire, dans quel ordre, sur quelles fréquences et avec quels réglages**.
@@ -56,10 +56,14 @@ Trois règles à garder en tête :
 | Ampli externe 20 dB | Au choix, **le même pour la référence et le contrôle** | Cocher « Ampli externe 20 dB branché » s'il est en place |
 | Courbe | « Crête des balayages (salves) » | Garde le maximum de chaque balayage : une salve n'est pas perdue |
 | Persistance | « Infinie (crête) » pendant un relevé | Équivalent du PEAK du Looking Glass |
-| Largeur de case | Celle du préréglage (voir les sections par cible) ; **identique** en référence et en contrôle | Le logiciel prévient si elle diffère |
+| Largeur de case | **Réglée par les plans automatiques** : 25 kHz par fenêtre de 20 MHz, 250 kHz pour les blocs plus larges | Identique en référence et en contrôle ; le logiciel prévient si elle diffère |
 
 Si « SATURATION » ou « Niveau proche de la saturation » s'affiche : baissez d'abord le LNA, puis
 le VGA, coupez l'ampli RF. Notez-le : il faudra refaire la référence avec ces gains.
+
+Pour insister sur une bande pendant un relevé, **double-cliquez sa fenêtre dans la liste du
+plan** : elle garde la même largeur de case que la référence. Les préréglages (autres largeurs
+de case) servent à jeter un coup d'œil hors relevé.
 
 Pendant les relevés, mettez **le PC lui aussi en mode avion** (Wi-Fi et Bluetooth coupés) et
 éloignez l'antenne du PC avec le câble USB : le PC émet et produit du bruit.
@@ -91,9 +95,10 @@ Pendant les relevés, mettez **le PC lui aussi en mode avion** (Wi-Fi et Bluetoo
 1. « Mode » : « Balayage large bande ». Réglages de la section 3. « Démarrer ».
 2. Panneau Mission : « Zone » = la pièce, « Type » = « Empreinte de référence », « Antenne »,
    case ampli externe si besoin. « Démarrer le relevé ».
-3. Plan de balayage : durée « Référence (30 s) », « Lancer le plan T6 » (22 fenêtres, environ 11 min).
-4. Quand le plan est terminé, **sans arrêter le relevé**, balayez le complément 4G/5G de la
-   section 5.2 (« Plage libre », environ 30 s par fenêtre).
+3. Plan de balayage automatique : « Durée par fenêtre » = « Référence (30 s) »,
+   « Plan » = « Fiche T6 (22 fenêtres) », « Lancer le plan T6 » (environ 11 min).
+4. Quand il est terminé, **sans arrêter le relevé** : « Plan » = « Complément 4G/5G et Wi-Fi
+   5 GHz (14 fenêtres) », « Lancer le plan 4G/5G » (environ 7 min).
 5. « Terminer le relevé ». Le PNG et le CSV sont rangés dans le dossier de mission.
 
 > La référence doit couvrir **toutes** les plages que vous contrôlerez ensuite : une plage
@@ -110,9 +115,11 @@ donnez un nom clair (« Box Wi-Fi du client, 2,4 GHz »). Pour un client déjà 
 
 1. « Type » = « Balayage de contrôle ». La référence de la zone est chargée d'office
    (courbe verte). « Démarrer le relevé ».
-2. Plan T6 en durée « Balayage (2 min) », puis le complément 4G/5G (1 à 2 min par fenêtre).
-   Comptez **environ 45 min pour le plan T6 seul** : sur une petite pièce, vous pouvez réduire
-   le complément aux bandes utiles pour la cible recherchée (section 6).
+2. « Durée par fenêtre » = « Balayage (2 min) ». Plan T6 (environ 45 min), puis plan
+   Complément 4G/5G (environ 28 min), dans le même relevé. Les cases cochées montrent les
+   fenêtres faites ; une fenêtre se décoche à la main pour la refaire. Si le temps manque,
+   « Arrêter le plan » puis double-cliquez seulement les fenêtres utiles pour la cible
+   recherchée (section 6), et notez-le dans « Note ».
 3. Regardez la colonne « Comparaison » : **rouge = nouveau ou plus fort que la référence de
    6 dB** (« Marge »), vert = liste blanche, sans couleur = déjà présent dans la référence.
 4. « Terminer le relevé ».
@@ -154,7 +161,7 @@ Répétez les étapes 2 à 8 pour chaque zone.
 
 ## 5. Plans de balayage
 
-### 5.1 Plan T6 du logiciel (22 fenêtres de 20 MHz, plus FPV)
+### 5.1 Plan « Fiche T6 (22 fenêtres) »
 
 | Bande | Plage (MHz) | Fenêtres | Ce qu'on y cherche |
 | --- | --- | --- | --- |
@@ -168,21 +175,24 @@ Répétez les étapes 2 à 8 pour chaque zone.
 | 2,4 GHz | 2400–2483,5 | 5 | Wi-Fi, Bluetooth, caméras et vidéo 2,4 GHz |
 | FPV / vidéo 5,8 GHz | 5600–5900 | 1 plage | Émetteurs vidéo analogiques |
 
-### 5.2 Complément 4G/5G (à faire en « Plage libre », non inclus dans le plan T6)
+### 5.2 Plan « Complément 4G/5G et Wi-Fi 5 GHz (14 fenêtres) »
 
 La 2G n'existe presque plus en France (voir 6.1) : les appareils récents passent par la 4G,
-dont plusieurs voies montantes ne sont pas dans le plan T6.
+dont plusieurs voies montantes ne sont pas dans le plan T6. Ce second plan les couvre.
 
-| Bande | Voie montante (téléphone → relais) | Fenêtres à saisir (Début–Fin) | Largeur de case |
+| Bande | Voie montante (téléphone → relais) | Fenêtres du plan (MHz) | Largeur de case |
 | --- | --- | --- | --- |
-| 700 MHz (4G, 5G) | 703–733 MHz | 700–720, 720–740 | 100 kHz |
-| 800 MHz (4G) | 832–862 MHz | 832–852, 852–872 | 100 kHz |
-| 2,1 GHz (3G, 4G, 5G) | 1920–1980 MHz | 1920–1940, 1940–1960, 1960–1980 | 100 kHz |
-| 2,6 GHz (4G) | 2500–2570 MHz | 2500–2520, 2520–2540, 2540–2560, 2560–2580 | 100 kHz |
+| 700 MHz (4G, 5G) | 703–733 MHz | 700–720, 720–740 | 25 kHz |
+| 800 MHz (4G) | 832–862 MHz | 832–852, 852–872 | 25 kHz |
+| 2,1 GHz (3G, 4G, 5G) | 1920–1980 MHz | 1920–1940, 1940–1960, 1960–1980 | 25 kHz |
+| 2,6 GHz (4G) | 2500–2570 MHz | 2500–2520, 2520–2540, 2540–2560, 2560–2580 | 25 kHz |
 | 3,5 GHz (5G) | 3400–3800 MHz (TDD : même bande pour les deux sens) | 3400–3800 d'un bloc | 250 kHz |
-| Wi-Fi 5 GHz | 5150–5350 et 5470–5725 MHz | préréglage « 5 GHz Wi-Fi et vidéo (5150–5900) » | 500 kHz |
+| Wi-Fi 5 GHz | 5150–5350 et 5470–5725 MHz | 5150–5350, 5470–5730 (deux blocs) | 250 kHz |
 
-Gardez la largeur de case de la référence pour le contrôle. Les voies **descendantes**
+Un bloc large (3,5 GHz, Wi-Fi 5 GHz) est parcouru moins souvent qu'une fenêtre de 20 MHz :
+une salve courte y est plus facilement manquée (le panneau affiche la probabilité de la voir).
+
+Les voies **descendantes**
 (relais → téléphones : 758–788, 791–821, 925–960, 1805–1880, 2110–2170, 2620–2690 MHz) sont
 présentes partout, en permanence : elles sont dans l'empreinte et ne désignent pas un
 appareil dans la pièce.
@@ -209,9 +219,9 @@ Conséquence : un vieux micro « GSM » 2G seul ne trouve plus de réseau et res
 
 | Réglage | Valeur |
 | --- | --- |
-| Bandes | 880–915, 1710–1785 (plan T6) + 703–733, 832–862, 1920–1980, 2500–2570, 3400–3800 (complément) |
-| Préréglages | « GSM 900 montant (880–915) », « DCS 1800 montant (1710–1785) », sinon « Plage libre » |
-| Largeur de case | 100 kHz (250 kHz pour 3,5 GHz) |
+| Bandes | 880–915, 1710–1785 (plan T6) + 703–733, 832–862, 1920–1980, 2500–2570, 3400–3800 (plan Complément 4G/5G) |
+| Plans | T6 et Complément 4G/5G, dans le même relevé |
+| Largeur de case | Réglée par le plan (25 kHz ; 250 kHz pour 3,5 GHz) |
 | Antenne | 700–2700 MHz ou GSM/3G/4G ; télescopique repliée au-dessus de 2,7 GHz |
 | Durée | 2 min par fenêtre au minimum ; 10–15 min sur une fenêtre si soupçon |
 
@@ -240,8 +250,8 @@ déclenche). Signal étroit (12,5 à 200 kHz), stable.
 | Réglage | Valeur |
 | --- | --- |
 | Bandes | 88–108 (radio FM), 138–174 (VHF), 380–470 (UHF dont 433 et PMR446) ; en option 30–1000 MHz complet |
-| Préréglages | « Radio FM 88–108 MHz », « VHF professionnelle 138–174 MHz », « UHF 380–470 MHz (TETRA, 433, PMR446) », « Sub-GHz 30–1000 MHz » |
-| Largeur de case | 25 kHz (100 kHz pour 30–1000 MHz) |
+| Plan | T6 (fenêtres FM, VHF, UHF) ; hors relevé, préréglage « Sub-GHz 30–1000 MHz » pour un premier coup d'œil |
+| Largeur de case | 25 kHz (réglée par le plan) |
 | Antenne | Télescopique **déployée** (quart d'onde ≈ 75 / f en MHz, en mètres : 75 cm à 100 MHz, 17 cm à 433 MHz) |
 | Durée | 2 min par fenêtre ; plus long en faisant du bruit dans la pièce |
 
@@ -272,8 +282,8 @@ fouille physique et NLJD.
 
 | Type | Bandes | Réglages |
 | --- | --- | --- |
-| Caméra Wi-Fi | 2400–2483,5 ; 5150–5350 ; 5470–5725 MHz | Préréglages « 2,4 GHz (2400–2490) » (100 kHz) et « 5 GHz Wi-Fi et vidéo (5150–5900) » (500 kHz) ; antenne lame |
-| Émetteur vidéo analogique | 1080–1360 MHz (« 1,2 GHz », en option), 2400–2483,5, 5645–5945 MHz | « FPV / vidéo 5,8 GHz (5600–5900) » (250 kHz), complété par « Plage libre » 5900–5980 ; pour 1,2 GHz : « Plage libre » 1080–1360, 250 kHz |
+| Caméra Wi-Fi | 2400–2483,5 ; 5150–5350 ; 5470–5725 MHz | Plan T6 (2,4 GHz) + plan Complément (Wi-Fi 5 GHz) ; antenne lame |
+| Émetteur vidéo analogique | 1080–1360 MHz (« 1,2 GHz », en option), 2400–2483,5, 5645–5945 MHz | Plan T6 (FPV 5600–5900, 250 kHz) ; en option « Plage libre » 5900–5980 et 1080–1360, 250 kHz, à faire aussi dans la référence |
 | Caméra 4G | Voies montantes 4G (6.1) | Voir 6.1 |
 
 **À l'écran.** Une caméra qui **diffuse** émet en continu : bloc large (Wi-Fi : 20 MHz ;
@@ -293,8 +303,8 @@ au repos n'envoie que des balises (environ 10 par seconde) : une raie fine qui r
 | Réglage | Valeur |
 | --- | --- |
 | Bandes | 2400–2483,5 MHz (canaux 1 à 13) ; 5150–5350 et 5470–5725 MHz |
-| Préréglages | « 2,4 GHz (2400–2490) », « 5 GHz Wi-Fi et vidéo (5150–5900) » |
-| Largeur de case | 100 kHz (2,4 GHz), 500 kHz (5 GHz) |
+| Plans | T6 (2,4 GHz) + Complément (Wi-Fi 5 GHz bas et haut) |
+| Largeur de case | Réglée par le plan : 25 kHz (2,4 GHz), 250 kHz (blocs 5 GHz) |
 | Antenne | Lame 2,4/5/5,8 GHz |
 
 **À l'écran.** Blocs de 20 MHz (40 ou 80 MHz en 5 GHz) centrés sur les canaux
@@ -314,7 +324,7 @@ reste en Wi-Fi vient d'un autre appareil (ou du voisinage, à vérifier par le n
 | Réglage | Valeur |
 | --- | --- |
 | Bande | 2400–2483,5 MHz |
-| Préréglage | « 2,4 GHz (2400–2490) », largeur de case 100 kHz |
+| Plan | T6, fenêtres 2,4 GHz (25 kHz) |
 | Antenne | Lame 2,4/5/5,8 GHz |
 | Durée | 2 min minimum, persistance « Infinie (crête) » |
 
@@ -330,7 +340,7 @@ HackRF.
 | Réglage | Valeur |
 | --- | --- |
 | Bande | 1880–1900 MHz (10 canaux) |
-| Préréglage | « DECT (1880–1900) », largeur de case 50 kHz |
+| Plan | T6, fenêtre DECT 1880–1900 (25 kHz) |
 | Antenne | 700–2700 MHz ou télescopique |
 
 **À l'écran.** Une base DECT émet **en permanence** (une salve toutes les 10 ms) :
@@ -351,7 +361,7 @@ seulement par Bluetooth (balises BLE, 6.6). Beaucoup dorment et ne transmettent 
 | Réglage | Valeur |
 | --- | --- |
 | Bandes, par ordre | 832–862 et 703–733 MHz, 880–915, 1710–1785, 863–870 MHz, puis 2400–2483,5 MHz |
-| Largeur de case | 100 kHz (25 kHz pour 863–870) |
+| Largeur de case | 25 kHz (réglée par le plan) ; pour insister, double-clic sur la fenêtre dans la liste du plan |
 | Antenne | GSM/3G/4G ou 700–2700 MHz, posée dans l'habitacle puis près du coffre, des passages de roue, sous le véhicule |
 | Durée | **10–15 min par bande** juste après un trajet, ou pendant qu'une personne bouge le véhicule |
 
@@ -378,7 +388,7 @@ seulement par Bluetooth (balises BLE, 6.6). Beaucoup dorment et ne transmettent 
 | Réglage | Valeur |
 | --- | --- |
 | Bandes | 433,05–434,79 MHz ; 863–870 MHz |
-| Préréglages | « ISM 433 MHz (430–440) », « SRD 868 MHz (863–870) », 25 kHz |
+| Plan | T6, fenêtres 420–440 et 863–883 MHz (25 kHz) |
 | Durée | Long (10 min) : ces appareils émettent rarement et brièvement |
 
 **À l'écran.** Salves rares. Une émission continue dans ces bandes est anormale (micro 433).
@@ -422,24 +432,24 @@ Les capteurs d'alarme, stations météo et compteurs du client vont en liste bla
 
 ## 9. Récapitulatif des bandes (France)
 
-| Cible | Plage (MHz) | Case | Préréglage / plan |
+| Cible | Plage (MHz) | Case | Plan |
 | --- | --- | --- | --- |
-| Micros FM | 88–108 | 25 kHz | « Radio FM 88–108 MHz » / T6 |
-| Micros VHF | 138–174 | 25 kHz | « VHF professionnelle 138–174 MHz » / T6 |
-| Micros UHF, 433, PMR446 | 380–470 | 25 kHz | « UHF 380–470 MHz » / T6 |
-| 4G/5G 700 montant | 703–733 | 100 kHz | Plage libre |
-| 4G 800 montant | 832–862 | 100 kHz | Plage libre |
-| ISM 868, LoRa | 863–870 | 25 kHz | « SRD 868 MHz » / T6 |
-| 3G/4G 900 montant | 880–915 | 100 kHz | « GSM 900 montant » / T6 |
+| Micros FM | 88–108 | 25 kHz | T6 |
+| Micros VHF | 138–174 | 25 kHz | T6 |
+| Micros UHF, 433, PMR446 | 380–470 | 25 kHz | T6 |
+| 4G/5G 700 montant | 703–733 | 25 kHz | Complément 4G/5G |
+| 4G 800 montant | 832–862 | 25 kHz | Complément 4G/5G |
+| ISM 868, LoRa | 863–870 | 25 kHz | T6 |
+| 3G/4G 900 montant | 880–915 | 25 kHz | T6 |
 | Vidéo 1,2 GHz | 1080–1360 | 250 kHz | Plage libre (option) |
-| 4G 1800 montant | 1710–1785 | 100 kHz | « DCS 1800 montant » / T6 |
-| DECT | 1880–1900 | 50 kHz | « DECT (1880–1900) » / T6 |
-| 3G/4G/5G 2100 montant | 1920–1980 | 100 kHz | Plage libre |
-| Wi-Fi, Bluetooth, BLE, vidéo 2,4 | 2400–2483,5 | 100 kHz | « 2,4 GHz (2400–2490) » / T6 |
-| 4G 2600 montant | 2500–2570 | 100 kHz | Plage libre |
-| 5G 3,5 GHz | 3400–3800 | 250 kHz | Plage libre |
-| Wi-Fi 5 GHz | 5150–5350, 5470–5725 | 500 kHz | « 5 GHz Wi-Fi et vidéo (5150–5900) » |
-| Vidéo 5,8 GHz | 5645–5945 | 250 kHz | « FPV / vidéo 5,8 GHz (5600–5900) » / T6, + plage libre 5900–5980 |
+| 4G 1800 montant | 1710–1785 | 25 kHz | T6 |
+| DECT | 1880–1900 | 25 kHz | T6 |
+| 3G/4G/5G 2100 montant | 1920–1980 | 25 kHz | Complément 4G/5G |
+| Wi-Fi, Bluetooth, BLE, vidéo 2,4 | 2400–2483,5 | 25 kHz | T6 |
+| 4G 2600 montant | 2500–2570 | 25 kHz | Complément 4G/5G |
+| 5G 3,5 GHz | 3400–3800 | 250 kHz | Complément 4G/5G |
+| Wi-Fi 5 GHz | 5150–5350, 5470–5725 | 250 kHz | Complément 4G/5G |
+| Vidéo 5,8 GHz | 5645–5945 | 250 kHz | T6 (5600–5900), + plage libre 5900–5980 en option |
 
 Plan de bandes indicatif. La référence réglementaire est le Tableau national de répartition
 des bandes de fréquences (TNRBF) de l'ANFR.

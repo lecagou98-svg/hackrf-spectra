@@ -10,7 +10,7 @@ from typing import Callable, Optional
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..dsp.bandplan import PRESETS, T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, band_name, t6_windows
+from ..dsp.bandplan import PRESETS, SCAN_PLANS, T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, ScanPlan, band_name
 from ..dsp.detection import Persistence, SignalTracker, detect, noise_floor, noise_guard_db
 from ..dsp.sweep import (SWEEP_FREQ_MAX_MHZ, TUNE_STEP_MHZ, SweepFrame, SweepPlan, analysis_frames,
                          burst_intercept_probability, repeated_intercept_probability)
@@ -88,7 +88,10 @@ class SweepPanel(QtCore.QObject):
         self._stats_t = 0.0
         self._detections: list = []
         self.last_frame: Optional[SweepFrame] = None
-        self._t6 = t6_windows()
+        # Plan automatique choisi (fiche T6 ou complément 4G/5G) et fenêtres déjà balayées.
+        self._scan_plan: ScanPlan = SCAN_PLANS[0]
+        self._t6 = list(self._scan_plan.windows)
+        self._done: dict[str, set[int]] = {p.key: set() for p in SCAN_PLANS}
         self._t6_index = -1
         self._t6_remaining = 0
         self._parent_widget = parent
@@ -215,13 +218,17 @@ class SweepPanel(QtCore.QObject):
         self.poi_label.setWordWrap(True)
         form.addRow(self.poi_label)
 
-        form.addRow(_section("Plan de balayage T6 (fenêtres de 20 MHz)"))
+        form.addRow(_section("Plan de balayage automatique (fenêtres de 20 MHz)"))
+        self.plan_box = QtWidgets.QComboBox()
+        for p in SCAN_PLANS:
+            self.plan_box.addItem(p.name, p.key)
+        self.plan_box.setToolTip("Fiche T6 : bandes du guide. Complément 4G/5G : voies montantes 700, 800, "
+                                 "2100 et 2600 MHz, 5G 3,5 GHz et Wi-Fi 5 GHz, absentes de T6.\n"
+                                 "Pour une empreinte complète, faites les deux plans dans le même relevé.")
+        self.plan_box.currentIndexChanged.connect(self._on_plan_selected)
+        form.addRow("Plan", self.plan_box)
         self.t6_list = QtWidgets.QListWidget()
-        for w in self._t6:
-            item = QtWidgets.QListWidgetItem(f"{w.band} : {w.low_mhz}–{w.high_mhz} MHz")
-            item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
-            item.setCheckState(QtCore.Qt.Unchecked)
-            self.t6_list.addItem(item)
+        self._fill_plan_list()
         self.t6_list.setMaximumHeight(150)
         self.t6_list.itemDoubleClicked.connect(self._on_t6_double_click)
         self.t6_list.setToolTip("Double-clic : balayer cette fenêtre. Case cochée = fenêtre écoutée.")
@@ -230,7 +237,7 @@ class SweepPanel(QtCore.QObject):
         self.t6_dwell.addItem(f"Référence ({T6_REFERENCE_SECONDS} s)", T6_REFERENCE_SECONDS)
         self.t6_dwell.addItem(f"Balayage ({T6_SWEEP_SECONDS // 60} min)", T6_SWEEP_SECONDS)
         form.addRow("Durée par fenêtre", self.t6_dwell)
-        self.t6_button = QtWidgets.QPushButton("Lancer le plan T6")
+        self.t6_button = QtWidgets.QPushButton(self._start_text())
         self.t6_button.setCheckable(True)
         self.t6_button.toggled.connect(self._on_t6_toggled)
         form.addRow(self.t6_button)
@@ -531,7 +538,42 @@ class SweepPanel(QtCore.QObject):
         if item is not None:
             self.tune_requested.emit(float(item.data(QtCore.Qt.UserRole)))
 
-    # -- plan T6 -------------------------------------------------------------------
+    # -- plans automatiques (T6, complément 4G/5G) ----------------------------------
+    def _start_text(self) -> str:
+        return f"Lancer le plan {self._scan_plan.short}"
+
+    def _fill_plan_list(self) -> None:
+        self.t6_list.clear()
+        done = self._done[self._scan_plan.key]
+        for i, w in enumerate(self._t6):
+            item = QtWidgets.QListWidgetItem(f"{w.band} : {w.low_mhz}–{w.high_mhz} MHz")
+            item.setFlags(item.flags() | QtCore.Qt.ItemIsUserCheckable)
+            item.setCheckState(QtCore.Qt.Checked if i in done else QtCore.Qt.Unchecked)
+            self.t6_list.addItem(item)
+
+    def _save_checks(self) -> None:
+        self._done[self._scan_plan.key] = {i for i in range(self.t6_list.count())
+                                           if self.t6_list.item(i).checkState() == QtCore.Qt.Checked}
+
+    def _on_plan_selected(self, index: int) -> None:
+        plan = SCAN_PLANS[index]
+        if plan.key == self._scan_plan.key:
+            return
+        if self._t6_timer.isActive():
+            self.t6_button.setChecked(False)
+        self._save_checks()
+        self._scan_plan = plan
+        self._t6 = list(plan.windows)
+        self._t6_index = -1
+        self._fill_plan_list()
+        self.t6_button.setText(self._start_text())
+        self.t6_status.clear()
+
+    def select_plan(self, key: str) -> None:
+        """Choisit un plan automatique par sa clé (« T6 » ou « 4G5G »)."""
+        i = next(k for k, p in enumerate(SCAN_PLANS) if p.key == key)
+        self.plan_box.setCurrentIndex(i)
+
     def _select_t6(self, index: int) -> None:
         self._t6_index = index
         w = self._t6[index]
@@ -557,19 +599,19 @@ class SweepPanel(QtCore.QObject):
                           if self.t6_list.item(i).checkState() != QtCore.Qt.Checked), 0)
             self._select_t6(start)
             self._t6_remaining = int(self.t6_dwell.currentData())
-            self.t6_button.setText("Arrêter le plan T6")
+            self.t6_button.setText(f"Arrêter le plan {self._scan_plan.short}")
             self._t6_timer.start()
             self._t6_status_text()
         else:
             self._t6_timer.stop()
-            self.t6_button.setText("Lancer le plan T6")
+            self.t6_button.setText(self._start_text())
             if self._t6_index >= 0:
                 self.t6_status.setText("Plan interrompu.")
 
     def _t6_status_text(self) -> None:
         w = self._t6[self._t6_index]
         m, s = divmod(self._t6_remaining, 60)
-        self.t6_status.setText(f"Fenêtre {self._t6_index + 1}/{len(self._t6)} : {w.band} "
+        self.t6_status.setText(f"Plan {self._scan_plan.short}, fenêtre {self._t6_index + 1}/{len(self._t6)} : {w.band} "
                                f"{w.low_mhz}–{w.high_mhz} MHz, reste {m} min {s:02d} s")
 
     def _t6_tick(self) -> None:
@@ -585,8 +627,8 @@ class SweepPanel(QtCore.QObject):
             self.t6_button.blockSignals(True)
             self.t6_button.setChecked(False)
             self.t6_button.blockSignals(False)
-            self.t6_button.setText("Lancer le plan T6")
-            self.t6_status.setText("Plan T6 terminé : toutes les fenêtres sont cochées.")
+            self.t6_button.setText(self._start_text())
+            self.t6_status.setText(f"Plan {self._scan_plan.short} terminé : toutes les fenêtres sont cochées.")
             return
         self._select_t6(nxt)
         self._t6_remaining = int(self.t6_dwell.currentData())
@@ -659,6 +701,9 @@ class SweepPanel(QtCore.QObject):
         self.display_box.setCurrentIndex(int(s.value("sweep/display", 0)))
         self.y_low.setValue(int(s.value("sweep/y_low", -100)))
         self.y_high.setValue(int(s.value("sweep/y_high", -10)))
+        key = str(s.value("sweep/plan", SCAN_PLANS[0].key))
+        if any(p.key == key for p in SCAN_PLANS):
+            self.select_plan(key)
 
     def save_settings(self, s: QtCore.QSettings) -> None:
         s.setValue("sweep/start_mhz", self.start_spin.value())
@@ -669,6 +714,7 @@ class SweepPanel(QtCore.QObject):
         s.setValue("sweep/display", self.display_box.currentIndex())
         s.setValue("sweep/y_low", self.y_low.value())
         s.setValue("sweep/y_high", self.y_high.value())
+        s.setValue("sweep/plan", self._scan_plan.key)
 
     def shutdown(self) -> None:
         self._t6_timer.stop()

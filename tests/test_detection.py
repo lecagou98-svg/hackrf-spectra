@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from hackrf_spectra.dsp.bandplan import FRENCH_BANDS, PRESETS, band_name, t6_windows
+from hackrf_spectra.dsp.bandplan import FRENCH_BANDS, PRESETS, SCAN_PLANS, band_name, complement_windows, t6_windows
 from hackrf_spectra.dsp.detection import Persistence, SignalTracker, detect, noise_floor
 from hackrf_spectra.dsp.sweep import SweepPlan
 
@@ -89,6 +89,26 @@ def test_t6_plan_matches_the_form():
     assert (w[-1].low_mhz, w[-1].high_mhz) == (5600, 5900)
     for x in w:
         SweepPlan.create([(x.low_mhz, x.high_mhz)], 25_000)
+
+
+def test_complement_plan_covers_the_mobile_uplinks_missing_from_t6():
+    w = complement_windows()
+    assert len(w) == 14
+    for x in w:
+        SweepPlan.create([(x.low_mhz, x.high_mhz)], 250_000 if x.high_mhz - x.low_mhz > 20 else 25_000)
+
+    def covered(lo, hi, windows):
+        return all(any(x.low_mhz <= f < x.high_mhz for x in windows) for f in range(lo, hi))
+
+    # Voies montantes attribuées en métropole (Arcep) : 700, 800, 2100, 2600 MHz, 5G 3,5 GHz.
+    for lo, hi in ((703, 733), (832, 862), (1920, 1980), (2500, 2570), (3400, 3800),
+                   (5150, 5350), (5470, 5725)):
+        assert covered(lo, hi, w), (lo, hi)
+        assert not covered(lo, hi, t6_windows()), (lo, hi)
+    # Les voies montantes 900 et 1800 MHz sont déjà dans le plan T6.
+    for lo, hi in ((880, 915), (1710, 1785)):
+        assert covered(lo, hi, t6_windows())
+    assert [p.key for p in SCAN_PLANS] == ["T6", "4G5G"]
 
 
 def test_presets_are_valid_plans():
