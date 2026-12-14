@@ -1,0 +1,146 @@
+"""Panneau Mission OSE avec la source de balayage simulée : relevés, liste blanche, comparaison, export."""
+
+import hashlib
+import json
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+from PySide6 import QtCore  # noqa: E402
+
+from hackrf_spectra.hw.source import SimulatedEmitter, SimulatedSource  # noqa: E402
+from hackrf_spectra.hw.sweep_source import SimulatedSweepSource  # noqa: E402
+from hackrf_spectra.mission.intelliris import validate_manifest  # noqa: E402
+from hackrf_spectra.mission.model import Mission  # noqa: E402
+from hackrf_spectra.ui.main_window import MODE_SWEEP, SOURCE_SIMULATED, MainWindow  # noqa: E402
+from hackrf_spectra.ui.sweep_panel import STATUS_COL  # noqa: E402
+
+SHEET = {"format": "intelliris-fiche-mission-rf", "version": 1, "creeLe": "2026-12-14T08:00:00.000Z",
+         "dossier": "2026-0007", "fiche": "cmabc123", "bien": "Bureaux", "lieu": None,
+         "zones": ["Bureau de direction", "Salle de réunion"]}
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+
+
+@pytest.fixture
+def win(app, tmp_path):
+    settings = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
+    emitters = [SimulatedEmitter(2437e6, -15.0)]
+    w = MainWindow(source_factory=lambda kind: SimulatedSource(emitters=[]), settings=settings,
+                   sweep_source_factory=lambda kind: SimulatedSweepSource(emitters=emitters, realtime=False))
+    w.source_box.setCurrentText(SOURCE_SIMULATED)
+    w.mode_box.setCurrentText(MODE_SWEEP)
+    w.sweep.set_range(2400, 2500, 100_000)
+    w.emitters = emitters
+    yield w
+    w.close()
+
+
+def _pump(w, frames=3, timeout=5.0):
+    import time
+    t0, got = time.monotonic(), 0
+    while got < frames and time.monotonic() - t0 < timeout:
+        time.sleep(0.02)
+        f = w.sweep.refresh()
+        if f is not None and f.new_sweeps:
+            got += 1
+    return got
+
+
+def _row(w, mhz):
+    w.sweep._update_table()
+    t = w.sweep.table
+    for r in range(t.rowCount()):
+        if abs(float(t.item(r, 0).text()) - mhz) < 0.3:
+            return r
+    raise AssertionError(f"{mhz} MHz absent de la liste")
+
+
+def test_full_mission_workflow(win, tmp_path):
+    p = win.mission
+    sheet = tmp_path / "fiche-mission-2026-0007.json"
+    sheet.write_text(json.dumps(SHEET), encoding="utf-8")
+    m = p.new_from_sheet(sheet, tmp_path / "missions")
+    assert p.zone_box.currentText() == "Bureau de direction"
+    assert "Démarrez" in p.start_survey()  # pas de réception
+
+    # 1. Empreinte de référence de la pièce.
+    assert win.start()
+    _pump(win, 1)
+    p.type_box.setCurrentIndex(p.type_box.findData("REFERENCE"))
+    p.ext_amp_check.setChecked(True)
+    assert p.start_survey() == ""
+    assert p.record_button.isChecked() and not p.zone_box.isEnabled()
+    assert _pump(win, 3) == 3
+    ref = p.finish_survey()
+    assert ref is not None and ref.type == "REFERENCE" and ref.balayages >= 3
+    assert "_L16-G20-A0-E20_REF_" in ref.name and ref.reglages["ampliExterneDb"] == 20
+    assert (m.surveys_dir / ref.image).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert (m.surveys_dir / ref.donnees).stat().st_size > 0 and (m.surveys_dir / ref.brut).stat().st_size > 0
+    assert any(abs(s["frequenceHz"] - 2437e6) < 0.3e6 for s in ref.signaux)
+    assert ref.debut[-6] in "+-"
+
+    # 2. La box est déclarée légitime (ligne sélectionnée dans la liste du balayage).
+    win.sweep.table.selectRow(_row(win, 2437))
+    f, width = win.sweep.selected_signal()
+    p.add_whitelist(f, width, "Box Wi-Fi du client")
+    assert win.sweep.table.item(_row(win, 2437), STATUS_COL).text().startswith("Légitime")
+
+    # 3. Contrôle : un nouvel émetteur apparaît ; la référence de la zone est chargée d'office.
+    win.emitters.append(SimulatedEmitter(2420e6, -30.0))
+    p.type_box.setCurrentIndex(p.type_box.findData("CONTROLE"))
+    assert p.start_survey() == ""
+    assert win.sweep.reference_name == ref.donnees
+    _pump(win, 3)
+    assert "NOUVEAU" in win.sweep.table.item(_row(win, 2420), STATUS_COL).text()
+    ctrl = p.finish_survey()
+    statuses = {round(s["frequenceHz"] / 1e6): s["statut"] for s in ctrl.signaux}
+    assert statuses.get(2420) == "SUSPECT" and statuses.get(2437) == "LEGITIME"
+    assert ctrl.reference == ref.donnees and ctrl.suspects >= 1
+
+    # 4. Balayage final, terminé par l'arrêt de la réception.
+    p.type_box.setCurrentIndex(p.type_box.findData("FINAL"))
+    assert p.start_survey() == ""
+    _pump(win, 2)
+    win.stop()
+    assert not p.recording and len(m.surveys) == 3 and m.surveys[-1].type == "FINAL"
+
+    # 5. Export pour Intelliris.
+    folders = p.export()
+    manifest = json.loads((folders[0] / "manifeste.json").read_text(encoding="utf-8"))
+    assert validate_manifest(manifest) == []
+    assert manifest["mission"] == {"dossier": "2026-0007", "fiche": "cmabc123"}
+    assert manifest["materiel"]["modele"] == "Source simulée"
+    assert [r["type"] for r in manifest["releves"]] == ["REFERENCE", "CONTROLE", "FINAL"]
+    for r in manifest["releves"]:
+        for fi in r["fichiers"]:
+            assert hashlib.sha256((folders[0] / fi["nom"]).read_bytes()).hexdigest() == fi["sha256"]
+
+    # 6. Rouverte plus tard : tout est relu (liste blanche comprise).
+    again = Mission.open(m.folder)
+    assert len(again.surveys) == 3 and again.whitelist[0].label == "Box Wi-Fi du client"
+    p.open_mission(m.folder)
+    assert p.survey_list.count() == 3 and p.whitelist_list.count() == 1
+
+
+def test_survey_refused_outside_sweep_mode(win, tmp_path):
+    p = win.mission
+    p.new_plain("Essai", tmp_path)
+    win.mode_box.setCurrentIndex(0)
+    assert "Balayage" in p.start_survey()
+    assert p.start_survey() and not p.recording
+
+
+def test_whitelist_import_from_previous_mission(win, tmp_path):
+    p = win.mission
+    old = p.new_plain("Mission de juin", tmp_path / "a")
+    p.add_whitelist(2437e6, 20e6, "Box")
+    p.new_plain("Mission de décembre", tmp_path / "b")
+    assert p.import_whitelist(old.folder) == 1
+    assert p.import_whitelist(old.folder) == 0  # pas de doublon
+    assert win.sweep.whitelist[0].label == "Box"
