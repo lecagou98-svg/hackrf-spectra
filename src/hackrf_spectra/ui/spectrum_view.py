@@ -9,7 +9,7 @@ import pyqtgraph as pg
 from PySide6 import QtCore
 
 WATERFALL_ROWS = 300
-MAX_COLUMNS = 4096  # au-delà, la ligne du waterfall est réduite (max par groupe)
+MAX_COLUMNS = 2048  # au-delà, la ligne du waterfall est réduite (max par groupe) ; ~ largeur d'écran
 
 
 def reduce_columns(row: np.ndarray, max_columns: int = MAX_COLUMNS) -> np.ndarray:
@@ -31,6 +31,13 @@ class SpectrumView(pg.GraphicsLayoutWidget):
 
     tune_requested = QtCore.Signal(float)  # fréquence en Hz, sur double-clic
 
+    max_columns = MAX_COLUMNS
+    unit = "dBFS"
+
+    def set_unit(self, unit: str) -> None:
+        self.unit = unit
+        self.spectrum_plot.setLabel("left", "Niveau", units=unit)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         pg.setConfigOptions(antialias=False)
@@ -40,10 +47,24 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         self.spectrum_plot.showGrid(x=True, y=True, alpha=0.3)
         self.spectrum_plot.setLabel("left", "Niveau", units="dBFS")
         self.spectrum_plot.setLabel("bottom", "Fréquence", units="MHz")
+        # Pas de préfixe automatique : sinon 2400 MHz s'affiche « 2,4 kMHz ».
+        self.spectrum_plot.getAxis("bottom").enableAutoSIPrefix(False)
+        self.spectrum_plot.getAxis("left").enableAutoSIPrefix(False)
         self.spectrum_plot.setYRange(-110, 0)
         self.spectrum_plot.setMouseEnabled(x=True, y=True)
         self.curve = self.spectrum_plot.plot(pen=pg.mkPen("#ffd54f", width=1))
         self.max_curve = self.spectrum_plot.plot(pen=pg.mkPen("#ef5350", width=1))
+        self.ref_curve = self.spectrum_plot.plot(pen=pg.mkPen("#81c784", width=1))
+        self.curve.setZValue(3)       # courbe principale au-dessus de la persistance
+        self.max_curve.setZValue(2)
+        self.ref_curve.setZValue(1)
+        for c in (self.curve, self.max_curve, self.ref_curve):
+            # Au-delà de la largeur de l'écran, on ne trace que les crêtes visibles.
+            c.setDownsampling(auto=True, method="peak")
+            c.setClipToView(True)
+            c.setSkipFiniteCheck(True)
+        self.markers = pg.ScatterPlotItem(size=9, symbol="t", pen=pg.mkPen("#4fc3f7"), brush=pg.mkBrush("#4fc3f7"))
+        self.spectrum_plot.addItem(self.markers)
         self.center_line = pg.InfiniteLine(angle=90, pen=pg.mkPen("#4fc3f7", style=QtCore.Qt.DashLine))
         self.spectrum_plot.addItem(self.center_line)
         self.cursor_line = pg.InfiniteLine(angle=90, pen=pg.mkPen("#9e9e9e"))
@@ -58,14 +79,20 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         self.waterfall_plot.setMouseEnabled(x=True, y=False)
         self.waterfall_plot.setXLink(self.spectrum_plot)
         self.image = pg.ImageItem(axisOrder="row-major")
-        self.image.setColorMap(pg.colormap.get("inferno"))
+        # Le waterfall est gardé en indices de couleur (uint8) : Qt l'affiche tel quel
+        # (QImage indexée), sans recalculer toute l'image à chaque rafraîchissement.
+        self._lut = pg.colormap.get("inferno").getLookupTable(nPts=256, alpha=False)
+        self.image.setLookupTable(self._lut)
         self.waterfall_plot.addItem(self.image)
         self.ci.layout.setRowStretchFactor(0, 2)
         self.ci.layout.setRowStretchFactor(1, 3)
 
         self._freqs_mhz: Optional[np.ndarray] = None
         self._last_db: Optional[np.ndarray] = None
-        self._waterfall: Optional[np.ndarray] = None
+        self._history: Optional[np.ndarray] = None   # niveaux (dB), anneau
+        self._rgb_rows: Optional[np.ndarray] = None   # indices uint8, deux copies de l'anneau
+        self._head = 0                                 # ligne la plus récente
+        self._wf_cols = 0
         self.levels = (-100.0, -20.0)
 
         self.scene().sigMouseMoved.connect(self._on_mouse_moved)
@@ -87,17 +114,22 @@ class SpectrumView(pg.GraphicsLayoutWidget):
             (self._freqs_mhz[0] + self._freqs_mhz[-1]) / 2, (freqs_mhz[0] + freqs_mhz[-1]) / 2
         ) or self._freqs_mhz.size != freqs_mhz.size
         self._freqs_mhz = freqs_mhz
-        cols = reduce_columns(np.zeros(freqs_mhz.size, dtype=np.float32)).size
-        self._waterfall = np.full((WATERFALL_ROWS, cols), self.levels[0], dtype=np.float32)
+        cols = reduce_columns(np.zeros(freqs_mhz.size, dtype=np.float32), self.max_columns).size
+        self._wf_cols = cols
+        self._history = np.full((WATERFALL_ROWS, cols), -np.inf, dtype=np.float32)
+        self._rgb_rows = np.zeros((2 * WATERFALL_ROWS, cols), dtype=np.uint8)
+        self._head = 0
         f0, f1 = float(freqs_mhz[0]), float(freqs_mhz[-1])
-        self.image.setImage(self._waterfall, autoLevels=False, levels=self.levels)
+        self._show_waterfall()
         self.image.setRect(QtCore.QRectF(f0, 0, f1 - f0, WATERFALL_ROWS))
         self.center_line.setValue((f0 + f1) / 2)
         if recenter:
             self.spectrum_plot.setXRange(f0, f1, padding=0)
         self.waterfall_plot.setYRange(0, WATERFALL_ROWS, padding=0)
 
-    def update_spectrum(self, db: np.ndarray, max_hold: Optional[np.ndarray] = None) -> None:
+    def update_spectrum(self, db: np.ndarray, max_hold: Optional[np.ndarray] = None,
+                        waterfall_row: Optional[np.ndarray] = None, push_waterfall: bool = True) -> None:
+        """Met à jour la courbe ; ajoute une ligne au waterfall (``db`` par défaut)."""
         if self._freqs_mhz is None or db.size != self._freqs_mhz.size:
             return
         self._last_db = db
@@ -106,23 +138,77 @@ class SpectrumView(pg.GraphicsLayoutWidget):
             self.max_curve.setData(self._freqs_mhz, max_hold)
         else:
             self.max_curve.setData([], [])
-        if self._waterfall is not None:
-            self._waterfall = np.roll(self._waterfall, 1, axis=0)
-            self._waterfall[0] = reduce_columns(db)
-            self.image.setImage(self._waterfall, autoLevels=False, levels=self.levels)
+        if push_waterfall:
+            self.push_waterfall(db if waterfall_row is None else waterfall_row)
+
+    def push_waterfall(self, row: np.ndarray) -> None:
+        if self._history is None or row.size != self._freqs_mhz.size:
+            return
+        reduced = reduce_columns(row, self.max_columns)
+        self._head = (self._head - 1) % WATERFALL_ROWS
+        self._history[self._head] = reduced
+        idx = self._to_index(reduced)
+        # Deux copies : la fenêtre [head, head + lignes) est toujours contiguë.
+        self._rgb_rows[self._head] = idx
+        self._rgb_rows[self._head + WATERFALL_ROWS] = idx
+        self._show_waterfall()
+
+    def _to_index(self, values: np.ndarray) -> np.ndarray:
+        low, high = self.levels
+        scaled = (np.nan_to_num(values, nan=low, neginf=low) - low) * (255.0 / (high - low))
+        return np.clip(scaled, 0, 255).astype(np.uint8)
+
+    def _show_waterfall(self) -> None:
+        view = self._rgb_rows[self._head:self._head + WATERFALL_ROWS]
+        self.image.setImage(view, autoLevels=False, levels=None)
+
+    def clear_waterfall(self) -> None:
+        if self._history is not None:
+            self._history.fill(-np.inf)
+            self._rgb_rows.fill(0)
+            self._show_waterfall()
+
+    def set_reference(self, freqs_hz: Optional[np.ndarray], db: Optional[np.ndarray]) -> None:
+        if freqs_hz is None or db is None:
+            self.ref_curve.setData([], [])
+        else:
+            self.ref_curve.setData(freqs_hz / 1e6, db)
+
+    def set_markers(self, freqs_hz: np.ndarray, levels_db: np.ndarray) -> None:
+        self.markers.setData(np.asarray(freqs_hz) / 1e6, np.asarray(levels_db) + 2)
+
+    def lock_vertical(self, low: float, high: float) -> None:
+        """Échelle verticale fixe : la molette et le glisser ne zooment qu'en fréquence."""
+        self.spectrum_plot.setMouseEnabled(x=True, y=False)
+        self.spectrum_plot.setYRange(low, high, padding=0)
+
+    def show_range(self, f0_hz: float, f1_hz: float) -> None:
+        self.spectrum_plot.setXRange(f0_hz / 1e6, f1_hz / 1e6, padding=0)
+
+    def show_all(self) -> None:
+        if self._freqs_mhz is not None:
+            self.spectrum_plot.setXRange(float(self._freqs_mhz[0]), float(self._freqs_mhz[-1]), padding=0)
+
+    def set_center_visible(self, visible: bool) -> None:
+        self.center_line.setVisible(visible)
 
     def set_levels(self, low: float, high: float) -> None:
         if high <= low:
             high = low + 1
         self.levels = (low, high)
-        self.image.setLevels(self.levels)
+        if self._history is not None:
+            # Recalcule les couleurs de tout l'historique (rare : changement de réglage).
+            idx = self._to_index(self._history)
+            self._rgb_rows[:WATERFALL_ROWS] = idx
+            self._rgb_rows[WATERFALL_ROWS:] = idx
+            self._show_waterfall()
 
     def auto_levels(self) -> tuple[float, float]:
         """Règle les couleurs du waterfall sur le plancher de bruit et le signal le plus fort."""
         if self._last_db is None:
             return self.levels
-        low = float(np.percentile(self._last_db, 10)) - 5
-        high = float(np.max(self._last_db)) + 5
+        low = float(np.nanpercentile(self._last_db, 10)) - 5
+        high = float(np.nanmax(self._last_db)) + 5
         self.set_levels(low, high)
         return self.levels
 
@@ -137,7 +223,7 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         x = vb.mapSceneToView(pos).x()
         i = int(np.clip(np.searchsorted(self._freqs_mhz, x), 0, self._freqs_mhz.size - 1))
         self.cursor_line.setValue(x)
-        self.cursor_label.setText(f"{x:.4f} MHz  {self._last_db[i]:.1f} dBFS")
+        self.cursor_label.setText(f"{x:.4f} MHz  {self._last_db[i]:.1f} {self.unit}")
         y_top = vb.viewRange()[1][1]
         self.cursor_label.setPos(x, y_top)
 

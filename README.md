@@ -3,7 +3,9 @@
 Analyseur de spectre pour PC (Windows et Ubuntu) destiné au HackRF One : fréquence en
 abscisse, niveau en dBFS en ordonnée, avec waterfall.
 
-État actuel (v0.1, étape 2) : analyseur de base en mode zoom.
+État actuel (v0.2, étape 3) : mode zoom (temps réel) et mode balayage large bande.
+
+Mode zoom :
 
 - Spectre et waterfall en temps réel, jusqu'à 20 MHz de large.
 - Réglage de la fréquence centrale (1 MHz à 6 GHz), de la largeur, des gains LNA, VGA
@@ -14,8 +16,26 @@ abscisse, niveau en dBFS en ordonnée, avec waterfall.
 - Source simulée (bruit + émetteurs, dont des salves) pour essayer sans HackRF.
 - Réglages conservés d'une session à l'autre.
 
-Prévu ensuite : balayage large bande façon Looking Glass, démodulation AM/FM/SSB,
-fonctions OSE (enregistrement, comparaison à une référence, suivi de niveau).
+Mode balayage large bande (façon Looking Glass, avec le balayage natif de libhackrf,
+le même que `hackrf_sweep`) :
+
+- Plage de 20 MHz à 1–6000 MHz, préréglages (vue d'ensemble, 700 MHz–3,8 GHz, sub-GHz,
+  bandes de la fiche T6, 5,8 GHz…), largeur de case de 10 kHz à 5 MHz.
+- Courbe « crête » (maximum de tous les balayages reçus entre deux images, pour ne pas
+  perdre une salve) ou « moyenne », persistance réglable (2 s, 10 s, infinie = PEAK).
+- Waterfall du balayage, une ligne par image.
+- Détection automatique des signaux au-dessus du plancher de bruit local, liste avec
+  crête, nombre de fois vu, taux d'activité, première et dernière détection, bande
+  (plan de bandes français indicatif). Double-clic sur une ligne ou sur le spectre :
+  passage en mode zoom sur cette fréquence.
+- Durée de balayage mesurée et probabilité d'interception des salves courtes affichées.
+- Plan de balayage de la fiche T6 : 22 fenêtres de 20 MHz parcourues automatiquement
+  (30 s en référence, 2 min en balayage), cochées au fur et à mesure.
+- Enregistrement au format CSV de `hackrf_sweep` et affichage d'un relevé de référence
+  (fait avec ce logiciel ou avec `hackrf_sweep`).
+
+Prévu ensuite : démodulation AM/FM/SSB, fonctions OSE (dossier de mission, comparaison
+chiffrée à une référence, suivi de niveau pour localiser).
 
 Le logiciel ne fait que recevoir : il n'émet jamais.
 
@@ -45,6 +65,8 @@ bien détecté.
    pip install .
    hackrf-spectra
    ```
+   Pour une mise à jour (nouveau ZIP), utilisez
+   `pip install --force-reinstall --no-deps .` : sinon pip peut garder l'ancienne copie.
    Lancez toujours le logiciel depuis « radioconda Prompt » : c'est là qu'il trouve
    libhackrf. Ailleurs, indiquez le chemin complet de la DLL dans la variable
    `HACKRF_SPECTRA_LIBHACKRF`.
@@ -72,6 +94,11 @@ Organisation du code :
 | `src/hackrf_spectra/hw/hackrf.py` | Liaison ctypes vers libhackrf (aucune compilation) |
 | `src/hackrf_spectra/hw/source.py` | Sources HackRF et simulée, tampon circulaire |
 | `src/hackrf_spectra/dsp/spectrum.py` | Fenêtrage, FFT, moyennage, max-hold, dBFS |
+| `src/hackrf_spectra/dsp/sweep.py` | Balayage natif : plan, décodage des blocs, assemblage |
+| `src/hackrf_spectra/dsp/detection.py` | Plancher de bruit, détection, suivi, persistance |
+| `src/hackrf_spectra/dsp/bandplan.py` | Plan de bandes français indicatif, plan T6 |
+| `src/hackrf_spectra/hw/sweep_source.py` | Sources de balayage HackRF et simulée |
+| `src/hackrf_spectra/io/sweep_csv.py` | Lecture/écriture CSV au format `hackrf_sweep` |
 | `src/hackrf_spectra/ui/` | Fenêtre PySide6, spectre et waterfall pyqtgraph |
 
 ## Notes de mesure
@@ -81,6 +108,29 @@ Organisation du code :
 - La raie au centre du spectre (DC) est un défaut connu des récepteurs à conversion
   directe ; l'option de suppression du DC l'atténue.
 - En cas de « SATURATION », baissez d'abord le gain LNA, puis le VGA, et coupez l'ampli RF.
+
+### Mode balayage
+
+- Les niveaux sont en **dB à l'échelle de `hackrf_sweep`** (fenêtre de Hann,
+  `10·log10(|X/N|²)`) pour que les relevés soient comparables à ceux de cet outil.
+  Une porteuse pure à pleine échelle y vaut environ −6 dB ; au-dessus de −10 dB, le
+  logiciel signale un risque de saturation.
+- Comme `hackrf_sweep`, l'échantillonnage est fixé à 20 Msps et la fin de plage est
+  arrondie à un nombre entier de pas de 20 MHz (2400–2490 devient 2400–2500).
+- Chaque fréquence n'est écoutée qu'une fraction de milliseconde par passage. Une
+  émission continue, ou plus longue que la durée d'un balayage, est toujours vue ; une
+  salve plus courte peut être manquée. Le panneau affiche la probabilité de la voir.
+  Pour les salves courtes (GSM, DECT, balises), réduisez la plage : sur une fenêtre de
+  20 MHz, le balayage repasse plusieurs centaines de fois par seconde.
+- Le plan de bandes est indicatif : la référence est le TNRBF de l'ANFR.
+- Comme `hackrf_sweep`, seule la fin de chaque bloc reçu est analysée (une FFT). Analyser
+  davantage du bloc faisait apparaître une raie parasite en début de chaque pas de
+  20 MHz (début de bloc probablement pas stabilisé après le changement de fréquence).
+  Des détections rares peuvent subsister dans les premières cases d'un pas : la liste
+  les signale « début de pas : artefact possible ».
+- La détection compare chaque case au niveau médian du bruit local. Avec des cases
+  fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
+  (valeur affichée dans le panneau).
 
 ## Licence
 
