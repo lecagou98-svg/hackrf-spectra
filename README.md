@@ -34,18 +34,20 @@ bien détecté.
 
 1. Installez le pilote WinUSB pour le HackRF avec [Zadig](https://zadig.akeo.ie/)
    (une seule fois) : Options > List All Devices, choisissez « HackRF One », pilote
-   WinUSB, puis « Install Driver ».
-2. Installez Python 3.12 (python.org), puis dans un terminal :
+   WinUSB, puis « Install Driver ». Avec un PortaPack, passez-le d'abord en mode HackRF.
+2. Installez [radioconda](https://github.com/ryanvolz/radioconda) : il fournit Python et
+   libhackrf (fichier `Library\bin\hackrf-0.dll`). Dans « radioconda Prompt »,
+   `hackrf_info` doit afficher « Found HackRF ».
+3. Téléchargez le code (bouton Code > Download ZIP), décompressez-le, puis dans
+   « radioconda Prompt » :
    ```bat
-   py -m pip install git+https://github.com/lecagou98-svg/hackrf-spectra.git
-   ```
-3. Récupérez `hackrf.dll` et `libusb-1.0.dll` (paquet conda-forge `hackrf`, ou les
-   binaires de [radioconda](https://github.com/ryanvolz/radioconda)) et indiquez leur
-   emplacement :
-   ```bat
-   set HACKRF_SPECTRA_LIBHACKRF=C:\chemin\vers\hackrf.dll
+   cd C:\chemin\vers\hackrf-spectra
+   pip install .
    hackrf-spectra
    ```
+   Lancez toujours le logiciel depuis « radioconda Prompt » : c'est là qu'il trouve
+   libhackrf. Ailleurs, indiquez le chemin complet de la DLL dans la variable
+   `HACKRF_SPECTRA_LIBHACKRF`.
 
 Un exécutable Windows autonome (DLL incluses) est prévu dans une étape suivante.
 

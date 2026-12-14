@@ -12,6 +12,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.util
 import os
+import shutil
 import sys
 import threading
 from dataclasses import dataclass
@@ -59,52 +60,104 @@ class _PartIdSerial(ctypes.Structure):
 SampleBlockCallback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(_Transfer))
 
 
+# Noms possibles de la bibliothèque. Sous Windows, conda-forge (et donc radioconda)
+# la livre sous le nom « hackrf-0.dll » (paquet libhackrf0), d'autres builds sous
+# « hackrf.dll ».
+if sys.platform == "win32":
+    LIBRARY_NAMES = ["hackrf-0.dll", "hackrf.dll", "libhackrf.dll", "libhackrf-0.dll"]
+elif sys.platform == "darwin":
+    LIBRARY_NAMES = ["libhackrf.0.dylib", "libhackrf.dylib"]
+else:
+    LIBRARY_NAMES = ["libhackrf.so.0", "libhackrf.so"]
+
+# Garde les répertoires ajoutés par os.add_dll_directory pour toute la session.
+_dll_dirs: list = []
+
+
+def _search_dirs() -> list[Path]:
+    """Répertoires où chercher libhackrf, du plus spécifique au plus général."""
+    dirs: list[Path] = []
+    # Bibliothèque livrée à côté de l'exécutable (PyInstaller) ou du paquet.
+    dirs.append(Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)))
+    # Environnement conda (radioconda) éventuel.
+    prefix = os.environ.get("CONDA_PREFIX")
+    if prefix:
+        dirs.append(Path(prefix) / ("Library/bin" if sys.platform == "win32" else "lib"))
+    # Dossier des outils hackrf (hackrf_info) s'ils sont dans le PATH.
+    tool = shutil.which("hackrf_info")
+    if tool:
+        dirs.append(Path(tool).resolve().parent)
+        if sys.platform != "win32":
+            dirs.append(Path(tool).resolve().parent.parent / "lib")
+    unique: list[Path] = []
+    for d in dirs:
+        if d not in unique:
+            unique.append(d)
+    return unique
+
+
 def _candidate_paths() -> list[str]:
     """Emplacements essayés, dans l'ordre, pour trouver libhackrf."""
     candidates: list[str] = []
     env = os.environ.get(ENV_LIBRARY)
     if env:
         candidates.append(env)
-    # Bibliothèque livrée à côté de l'exécutable (PyInstaller) ou du paquet.
-    here = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-    if sys.platform == "win32":
-        names = ["hackrf.dll", "libhackrf.dll"]
-    elif sys.platform == "darwin":
-        names = ["libhackrf.dylib", "libhackrf.0.dylib"]
-    else:
-        names = ["libhackrf.so.0", "libhackrf.so"]
-    candidates += [str(here / n) for n in names]
-    # Environnement conda (radioconda) éventuel.
-    prefix = os.environ.get("CONDA_PREFIX")
-    if prefix:
-        sub = "Library/bin" if sys.platform == "win32" else "lib"
-        candidates += [str(Path(prefix) / sub / n) for n in names]
-    candidates += names
-    found = ctypes.util.find_library("hackrf")
+    for d in _search_dirs():
+        for n in LIBRARY_NAMES:
+            p = d / n
+            if p.is_file():
+                candidates.append(str(p))
+        # Autre variante de nom (ex. hackrf-1.dll dans une version future).
+        if d.is_dir():
+            pattern = "*hackrf*.dll" if sys.platform == "win32" else "libhackrf*.so*"
+            for p in sorted(d.glob(pattern)):
+                if str(p) not in candidates:
+                    candidates.append(str(p))
+    candidates += LIBRARY_NAMES  # recherche standard du système
+    found = ctypes.util.find_library("hackrf") or ctypes.util.find_library("hackrf-0")
     if found:
         candidates.append(found)
     return candidates
+
+
+def _load_one(candidate: str) -> ctypes.CDLL:
+    if sys.platform != "win32":
+        return ctypes.CDLL(candidate)
+    if os.path.isabs(candidate):
+        # Les dépendances (libusb-1.0.dll, libwinpthread-1.dll) sont dans le même dossier.
+        _dll_dirs.append(os.add_dll_directory(os.path.dirname(candidate)))
+    try:
+        return ctypes.CDLL(candidate)
+    except OSError:
+        # Recherche Windows classique, PATH compris (utile dans radioconda Prompt).
+        return ctypes.CDLL(candidate, winmode=0)
 
 
 def load_library(path: Optional[str] = None) -> ctypes.CDLL:
     """Charge libhackrf et déclare les signatures utilisées."""
     errors = []
     lib = None
-    for candidate in [path] if path else _candidate_paths():
+    candidates = [path] if path else _candidate_paths()
+    for candidate in candidates:
         try:
-            if sys.platform == "win32" and os.path.isabs(candidate):
-                os.add_dll_directory(os.path.dirname(candidate))
-            lib = ctypes.CDLL(candidate)
+            lib = _load_one(candidate)
             break
         except OSError as exc:  # essai suivant
-            errors.append(f"{candidate}: {exc}")
+            exists = os.path.isabs(candidate) and os.path.isfile(candidate)
+            note = " (fichier présent : une dépendance manque)" if exists else ""
+            errors.append(f"{candidate}{note}: {exc}")
     if lib is None:
         hint = (
-            "Installez le paquet 'hackrf' (Ubuntu : sudo apt install hackrf) ou placez "
-            "hackrf.dll et libusb-1.0.dll à côté du programme (Windows). "
-            f"Vous pouvez aussi indiquer le chemin dans la variable {ENV_LIBRARY}."
+            "Ubuntu : sudo apt install hackrf. Windows : lancez le logiciel depuis "
+            "« radioconda Prompt », ou placez hackrf-0.dll (ou hackrf.dll) et ses DLL "
+            "(libusb-1.0.dll, libwinpthread-1.dll) à côté du programme. "
+            f"Vous pouvez aussi indiquer le chemin complet dans la variable {ENV_LIBRARY}."
         )
-        raise HackRFError("libhackrf introuvable. " + hint + "\n" + "\n".join(errors[-4:]))
+        searched = ", ".join(str(d) for d in _search_dirs())
+        raise HackRFError(
+            "libhackrf introuvable. " + hint + "\nDossiers examinés : " + searched
+            + "\n" + "\n".join(errors[-4:])
+        )
     _declare(lib)
     return lib
 
