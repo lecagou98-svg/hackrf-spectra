@@ -30,6 +30,7 @@ class SpectrumView(pg.GraphicsLayoutWidget):
     """Spectre (en haut) et waterfall (en bas) partageant le même axe des fréquences."""
 
     tune_requested = QtCore.Signal(float)  # fréquence en Hz, sur double-clic
+    listen_requested = QtCore.Signal(float)  # fréquence en Hz, sur clic simple ou glisser du repère
 
     max_columns = MAX_COLUMNS
     unit = "dBFS"
@@ -71,6 +72,18 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         self.spectrum_plot.addItem(self.cursor_line)
         self.cursor_label = pg.TextItem(color="w", anchor=(0, 1))
         self.spectrum_plot.addItem(self.cursor_label, ignoreBounds=True)
+        # Canal écouté : zone de la bande passante et repère déplaçable.
+        self.channel_region = pg.LinearRegionItem(movable=False, brush=pg.mkBrush(102, 187, 106, 50),
+                                                  pen=pg.mkPen(102, 187, 106, 120))
+        self.channel_region.setZValue(-1)
+        self.channel_region.setVisible(False)
+        self.spectrum_plot.addItem(self.channel_region, ignoreBounds=True)
+        self.listen_line = pg.InfiniteLine(angle=90, movable=True, pen=pg.mkPen("#66bb6a", width=2),
+                                           hoverPen=pg.mkPen("#a5d6a7", width=3))
+        self.listen_line.setVisible(False)
+        self.listen_line.sigPositionChangeFinished.connect(
+            lambda line: self.listen_requested.emit(line.value() * 1e6))
+        self.spectrum_plot.addItem(self.listen_line, ignoreBounds=True)
 
         self.waterfall_plot = self.addPlot(row=1, col=0)
         self.waterfall_plot.setLabel("left", "Historique (lignes, récent en haut)")
@@ -189,6 +202,16 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         if self._freqs_mhz is not None:
             self.spectrum_plot.setXRange(float(self._freqs_mhz[0]), float(self._freqs_mhz[-1]), padding=0)
 
+    def set_channel(self, listen_hz: Optional[float], low_hz: float = 0.0, high_hz: float = 0.0) -> None:
+        """Affiche le canal écouté (None pour le masquer)."""
+        visible = listen_hz is not None
+        self.channel_region.setVisible(visible)
+        self.listen_line.setVisible(visible)
+        if visible:
+            self.channel_region.setRegion((low_hz / 1e6, high_hz / 1e6))
+            if not self.listen_line.moving:
+                self.listen_line.setValue(listen_hz / 1e6)
+
     def set_center_visible(self, visible: bool) -> None:
         self.center_line.setVisible(visible)
 
@@ -228,10 +251,13 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         self.cursor_label.setPos(x, y_top)
 
     def _on_mouse_clicked(self, event) -> None:
-        if not event.double():
+        if event.button() != QtCore.Qt.LeftButton:
             return
         pos = event.scenePos()
         if self.spectrum_plot.sceneBoundingRect().contains(pos) or \
                 self.waterfall_plot.sceneBoundingRect().contains(pos):
             x = self.spectrum_plot.vb.mapSceneToView(pos).x()
-            self.tune_requested.emit(x * 1e6)
+            if event.double():
+                self.tune_requested.emit(x * 1e6)
+            else:
+                self.listen_requested.emit(x * 1e6)

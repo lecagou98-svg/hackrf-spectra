@@ -9,9 +9,12 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
+from ..hw.audio import AudioFifo, AudioOutput, AudioUnavailable
 from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
+from ..hw.listener import Listener
 from ..hw.source import HackRFSource, SimulatedSource, Source, TunerSettings
 from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGains, SweepSource
+from .listen_panel import ListenPanel
 from .spectrum_view import SpectrumView
 from .sweep_panel import SweepPanel
 
@@ -24,6 +27,10 @@ REFRESH_MS = 33  # ~30 images/s
 # Au-dessus, une porteuse approche la pleine échelle (0 dBFS ≈ -6 dB en échelle hackrf_sweep).
 SWEEP_SATURATION_DB = -10.0
 SATURATION_THRESHOLD = 0.001  # part d'échantillons à pleine échelle signalée comme saturation
+# Écart entre la fréquence d'écoute et le centre quand le logiciel recentre : la raie
+# parasite du centre (DC) reste hors du canal écouté.
+LISTEN_OFFSET_HZ = 250e3
+DC_GUARD_HZ = 10e3
 
 
 def saturation_ratio(iq: np.ndarray) -> float:
@@ -38,7 +45,8 @@ def saturation_ratio(iq: np.ndarray) -> float:
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, source_factory: Optional[Callable[[str], Source]] = None,
                  settings: Optional[QtCore.QSettings] = None,
-                 sweep_source_factory: Optional[Callable[[str], SweepSource]] = None):
+                 sweep_source_factory: Optional[Callable[[str], SweepSource]] = None,
+                 audio_factory: Optional[Callable[[], AudioOutput]] = None):
         super().__init__()
         self.setWindowTitle("HackRF Spectra")
         self.resize(1280, 800)
@@ -52,12 +60,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self._fps_t0 = time.monotonic()
         self.fps = 0.0
 
+        self._audio_factory = audio_factory or AudioOutput
+        self.audio: Optional[AudioOutput] = None
+        self.listener: Optional[Listener] = None
+        self._level_t = 0.0
+        self._audio_error = ""
+        self._last_channel = None
+
         self.view = SpectrumView()
         self.view.tune_requested.connect(self._on_tune_requested)
+        self.view.listen_requested.connect(self._on_listen_requested)
+        self.listen = ListenPanel(self)
+        self.listen.changed.connect(self._on_listen_changed)
+        self.listen.enabled_changed.connect(self._on_listen_enabled)
         self.sweep = SweepPanel(self)
         self.sweep.tune_requested.connect(self._on_sweep_tune)
+        self.zoom_page = QtWidgets.QSplitter(QtCore.Qt.Vertical)
+        self.zoom_page.addWidget(self.view)
+        self.zoom_page.addWidget(self.listen.meter)
+        self.zoom_page.setStretchFactor(0, 3)
+        self.zoom_page.setStretchFactor(1, 1)
+        self.listen.meter.setVisible(False)
         self.central_stack = QtWidgets.QStackedWidget()
-        self.central_stack.addWidget(self.view)
+        self.central_stack.addWidget(self.zoom_page)
         self.central_stack.addWidget(self.sweep.central)
         self.setCentralWidget(self.central_stack)
         self._build_controls()
@@ -129,6 +154,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.rate_box.addItem(f"{r:g} MHz", r * 1e6)
         self.rate_box.setCurrentIndex(SAMPLE_RATES_MHZ.index(10.0))
         form.addRow("Largeur affichée", self.rate_box)
+        form.addRow(self.listen.controls)
 
         form.addRow(self._section("Affichage"))
         self.fft_box = QtWidgets.QComboBox()
@@ -234,6 +260,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.wf_low.setValue(float(s.value("wf_low", -100.0)))
         self.wf_high.setValue(float(s.value("wf_high", -20.0)))
         self.sweep.load_settings(s)
+        self.listen.load_settings(s)
         self.mode_box.setCurrentText(s.value("mode", MODE_ZOOM))
         # L'ampli RF n'est jamais réactivé automatiquement au démarrage.
 
@@ -252,6 +279,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue("wf_high", self.wf_high.value())
         s.setValue("mode", self.mode_box.currentText())
         self.sweep.save_settings(s)
+        self.listen.save_settings(s)
         s.sync()
 
     # -- source ----------------------------------------------------------------
@@ -308,6 +336,8 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         if self.sweep_mode:
             self.sweep.attach(self.sweep_source)
+        elif self.listen.enabled:
+            self._start_listener()
         if info:
             text = f"{info.board}\nFirmware : {info.firmware}"
             if info.serial and info.serial != "-":
@@ -333,6 +363,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return self.source is not None or self.sweep_source is not None
 
     def _close_source(self) -> None:
+        self._stop_listener()
         if self.source is not None:
             try:
                 self.source.close()
@@ -417,12 +448,119 @@ class MainWindow(QtWidgets.QMainWindow):
             spin.blockSignals(False)
 
     def _on_tune_requested(self, hz: float) -> None:
-        self.freq_spin.setValue(hz / 1e6)
+        """Double-clic en zoom : se caler sur ce signal.
+
+        Pendant l'écoute, le signal devient la fréquence d'écoute et le centre est
+        décalé de 250 kHz pour que la raie du centre (DC) ne tombe pas dans le canal.
+        """
+        if self.listen.enabled:
+            self.listen.set_frequency(hz)
+            self.freq_spin.setValue((self.listen.settings().listen_hz - LISTEN_OFFSET_HZ) / 1e6)
+        else:
+            self.freq_spin.setValue(hz / 1e6)
 
     def _on_sweep_tune(self, hz: float) -> None:
-        """Double-clic en balayage : passer en zoom sur ce signal (comme « JMP » du Looking Glass)."""
-        self.freq_spin.setValue(hz / 1e6)
+        """Double-clic en balayage : passer en zoom sur ce signal (comme « JMP » du Looking Glass).
+
+        La fréquence d'écoute prend aussi cette valeur.
+        """
+        self.listen.set_frequency(hz, snap_to_step=False)
+        center = hz - LISTEN_OFFSET_HZ if self.listen.enabled else hz
+        self.freq_spin.setValue(center / 1e6)
         self.mode_box.setCurrentText(MODE_ZOOM)
+
+    # -- écoute ----------------------------------------------------------------
+    def _on_listen_requested(self, hz: float) -> None:
+        """Clic simple sur le spectre (ou repère déplacé) : nouvelle fréquence d'écoute."""
+        if not self.sweep_mode:
+            self.listen.set_frequency(hz)
+
+    def _listen_problem(self) -> str:
+        """Texte d'alerte si le canal écouté est mal placé dans la fenêtre reçue."""
+        ls = self.listen.settings()
+        rate = float(self.rate_box.currentData())
+        offset = ls.listen_hz - self.freq_spin.value() * 1e6
+        if abs(offset) + ls.bandwidth_hz / 2 > 0.4 * rate:
+            return "Fréquence d'écoute hors de la fenêtre reçue : niveau et son coupés."
+        if abs(offset) < ls.bandwidth_hz / 2 + DC_GUARD_HZ:
+            return ("Fréquence d'écoute sur la raie du centre (DC) : double-cliquez sur le signal "
+                    "pour décaler le centre de 250 kHz.")
+        return ""
+
+    def _recenter_for_listening(self) -> None:
+        """Si l'écoute sort de la fenêtre ou tombe sur le DC, déplacer le centre."""
+        if self._listen_problem():
+            self.freq_spin.setValue((self.listen.settings().listen_hz - LISTEN_OFFSET_HZ) / 1e6)
+
+    def _on_listen_changed(self) -> None:
+        ls = self.listen.settings()
+        channel = (ls.listen_hz, ls.bandwidth_hz, ls.mode)
+        if self.listen.enabled and channel != self._last_channel:
+            # Seulement si le canal a changé : un réglage de volume ne déplace pas la vue.
+            self._recenter_for_listening()
+        self._last_channel = channel
+        if self.listener is not None:
+            self.listener.update(self.listen.settings())
+        self._update_channel_marker()
+
+    def _on_listen_enabled(self, enabled: bool) -> None:
+        self.listen.meter.setVisible(enabled)
+        if enabled:
+            self._recenter_for_listening()
+            if self.source is not None:
+                self._start_listener()
+        else:
+            self._stop_listener()
+        self._update_channel_marker()
+
+    def _update_channel_marker(self) -> None:
+        if not self.listen.enabled:
+            self.view.set_channel(None)
+            return
+        ls = self.listen.settings()
+        if ls.mode == "USB":
+            low, high = ls.listen_hz, ls.listen_hz + ls.bandwidth_hz
+        elif ls.mode == "LSB":
+            low, high = ls.listen_hz - ls.bandwidth_hz, ls.listen_hz
+        else:
+            low, high = ls.listen_hz - ls.bandwidth_hz / 2, ls.listen_hz + ls.bandwidth_hz / 2
+        self.view.set_channel(ls.listen_hz, low, high)
+
+    def _start_listener(self) -> None:
+        if self.listener is not None or self.source is None:
+            return
+        fifo: Optional[AudioFifo] = None
+        self._audio_error = ""
+        try:
+            self.audio = self._audio_factory()
+            self.audio.start()
+            fifo = self.audio.fifo
+        except AudioUnavailable as exc:
+            self.audio = None
+            self._audio_error = str(exc)
+        self.listener = Listener(self.source, self.listen.settings(), fifo)
+        self.listener.start()
+        self._level_t = 0.0
+        self.listen.clear_levels()
+
+    def _stop_listener(self) -> None:
+        if self.listener is not None:
+            self.listener.stop()
+            self.listener = None
+        if self.audio is not None:
+            self.audio.stop()
+            self.audio = None
+
+    def _refresh_listen(self) -> None:
+        if self.listener is None:
+            self.listen.set_status(self._listen_problem() if self.listen.enabled else "")
+            return
+        items = self.listener.levels_since(self._level_t)
+        if items:
+            self._level_t = items[-1][0]
+        self.listen.add_levels(items, self.listener.squelch_open)
+        problems = [p for p in (self.listener.error, self._audio_error, self._listen_problem()) if p]
+        self.listen.set_status("\n".join(problems))
 
     def _on_mode_changed(self) -> None:
         sweep = self.sweep_mode
@@ -459,6 +597,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.peak_status.setText(f"Pic : {f / 1e6:.4f} MHz, {level:.1f} dBFS")
         sat = saturation_ratio(iq)
         self.sat_status.setText("SATURATION : baissez les gains" if sat > SATURATION_THRESHOLD else "")
+        self._refresh_listen()
 
         self._count_frame(lambda: f"{self.source.samples_per_second / 1e6:.2f} Méch./s reçus")
 
