@@ -273,6 +273,8 @@ class SweepPanel(QtCore.QObject):
     # -- vue ---------------------------------------------------------------------
     def _goto(self) -> None:
         f = self.goto_spin.value() * 1e6
+        if f <= 0:  # pas encore de fréquence choisie : ne pas envoyer la vue autour de 0 MHz
+            return
         half = float(self.goto_span.currentData()) / 2
         self.view.show_range(f - half, f + half)
 

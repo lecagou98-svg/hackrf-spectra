@@ -46,6 +46,8 @@ class MissionPanel(QtCore.QObject):
         self.mission: Optional[Mission] = None
         self.recorder: Optional[SurveyRecorder] = None
         self._survey_start: Optional[dict] = None
+        # Zone pour laquelle la référence affichée a été choisie (None : aucune / inconnue).
+        self._reference_zone: Optional[str] = None
         self.widget = QtWidgets.QWidget()
         self._build()
         self._timer = QtCore.QTimer(self)
@@ -265,10 +267,8 @@ class MissionPanel(QtCore.QObject):
         now = _dt.datetime.now()
         name = self.mission.base_name(zone, antenna, gains_text(gains.lna_db, gains.vga_db, gains.amp, ext),
                                       survey_type, now)
-        if survey_type != "REFERENCE" and self.sweep.reference is None:
-            ref = self.mission.reference_for(zone)
-            if ref is not None:
-                self._load_reference_file(self.mission.path(ref.donnees))
+        if survey_type != "REFERENCE":
+            self._reference_for_zone(zone)
         self.sweep.clear_signals()
         self.sweep.keep_signals = True
         self.recorder = SurveyRecorder(self.mission.surveys_dir / f"{name}_brut.csv", src.plan)
@@ -401,7 +401,26 @@ class MissionPanel(QtCore.QObject):
         self.sweep.margin_db = value
         self.sweep._update_table()
 
-    def _load_reference_file(self, path: Optional[Path]) -> bool:
+    def _reference_for_zone(self, zone: str) -> None:
+        """Avant un contrôle : comparer à l'empreinte de CETTE zone.
+
+        Une référence choisie à la main pour cette zone (hors site, mission précédente) est
+        gardée ; une référence choisie pour une autre zone est remplacée par l'empreinte de
+        la zone, ou retirée si la zone n'en a pas encore.
+        """
+        key = zone.strip().lower()
+        if self.sweep.reference is not None and self._reference_zone == key:
+            return
+        ref = self.mission.reference_for(zone) if self.mission is not None else None
+        if ref is not None:
+            self._load_reference_file(self.mission.path(ref.donnees), zone)
+        elif self.sweep.reference is not None:
+            self.sweep.set_reference(None)
+            self._reference_zone = None
+            self.ref_label.setText(f"Pas d'empreinte de référence pour « {zone} » : comparaison retirée. "
+                                   "Faites d'abord une empreinte de référence de cette zone.")
+
+    def _load_reference_file(self, path: Optional[Path], zone: Optional[str] = None) -> bool:
         if path is None:
             return False
         try:
@@ -409,7 +428,9 @@ class MissionPanel(QtCore.QObject):
         except (OSError, ValueError) as exc:
             self.ref_label.setText(f"Référence illisible : {exc}")
             return False
-        self.ref_label.setText(f"Comparaison avec : {path.name}")
+        zone = zone if zone is not None else self.zone_box.currentText()
+        self._reference_zone = zone.strip().lower() or None
+        self.ref_label.setText(f"Comparaison ({zone}) avec : {path.name}")
         return True
 
     def _on_zone_reference(self) -> None:

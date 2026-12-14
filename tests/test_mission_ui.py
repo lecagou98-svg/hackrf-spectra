@@ -151,6 +151,46 @@ def test_range_change_clears_list_except_during_survey(win, tmp_path):
     assert not w.keep_signals
 
 
+def test_control_uses_reference_of_its_own_zone(win, tmp_path):
+    p = win.mission
+    p.new_plain("Maison", tmp_path)
+    assert win.start()
+    _pump(win, 1)
+    refs = {}
+    for zone in ("Cuisine", "Salon"):
+        p.zone_box.setEditText(zone)
+        p.type_box.setCurrentIndex(p.type_box.findData("REFERENCE"))
+        assert p.start_survey() == ""
+        _pump(win, 2)
+        refs[zone] = p.finish_survey().donnees
+    p.zone_box.setEditText("Cuisine")
+    p.type_box.setCurrentIndex(p.type_box.findData("CONTROLE"))
+    assert p.start_survey() == ""
+    assert win.sweep.reference_name == refs["Cuisine"]
+    p.finish_survey()
+    p.zone_box.setEditText("Salon")  # la référence de la cuisine ne doit pas servir au salon
+    assert p.start_survey() == ""
+    assert win.sweep.reference_name == refs["Salon"]
+    p.finish_survey()
+    p.zone_box.setEditText("Garage")  # pas d'empreinte : pas de comparaison trompeuse
+    assert p.start_survey() == ""
+    assert win.sweep.reference is None
+    p.finish_survey()
+
+
+def test_wheel_does_not_change_unfocused_settings(win, app):
+    from PySide6 import QtGui
+    box = win.sweep.goto_span
+    before = box.currentIndex()
+    pos = QtCore.QPointF(5, 5)
+    ev = QtGui.QWheelEvent(pos, box.mapToGlobal(pos), QtCore.QPoint(0, 0), QtCore.QPoint(0, -120),
+                           QtCore.Qt.NoButton, QtCore.Qt.NoModifier, QtCore.Qt.NoScrollPhase, False)
+    app.sendEvent(box, ev)
+    assert box.currentIndex() == before
+    win.sweep.goto_spin.setValue(0)
+    win.sweep._goto()  # 0 MHz : la vue ne bouge pas
+
+
 def test_mission_dock_can_be_reopened(win):
     win.mission_dock.close()
     action = win.mission_dock.toggleViewAction()

@@ -91,6 +91,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(self.central_stack)
         self._build_controls()
         self._build_mission_dock()
+        self._protect_from_wheel(self.controls_scroll)
+        self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
         self._load_settings()
         self._apply_display()
@@ -220,7 +222,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.wf_high.valueChanged.connect(self._apply_levels)
         self.wf_auto.clicked.connect(self._auto_levels)
 
-        scroll = QtWidgets.QScrollArea()
+        scroll = self.controls_scroll = QtWidgets.QScrollArea()
         scroll.setWidget(panel)
         scroll.setWidgetResizable(True)
         dock = QtWidgets.QDockWidget("Réglages", self)
@@ -268,6 +270,27 @@ class MainWindow(QtWidgets.QMainWindow):
             self.mission._ask_whitelist_add()
         elif chosen is listen:
             self.sweep._on_table_double_click(row, 0)
+
+    def _protect_from_wheel(self, root: QtWidgets.QWidget) -> None:
+        """La molette fait défiler le panneau sans changer une liste ou un nombre survolé par hasard.
+
+        Il faut cliquer dans le champ pour le régler à la molette (évite de changer le gain ou
+        la vue pendant un relevé en faisant défiler les réglages).
+        """
+        for w in root.findChildren(QtWidgets.QComboBox) + root.findChildren(QtWidgets.QAbstractSpinBox):
+            w.setFocusPolicy(QtCore.Qt.StrongFocus)
+            w.installEventFilter(self)
+
+    def eventFilter(self, obj: QtCore.QObject, event: QtCore.QEvent) -> bool:
+        if (event.type() == QtCore.QEvent.Wheel and isinstance(obj, (QtWidgets.QComboBox, QtWidgets.QAbstractSpinBox))
+                and not obj.hasFocus()):
+            parent = obj.parentWidget()
+            while parent is not None and not isinstance(parent, QtWidgets.QScrollArea):
+                parent = parent.parentWidget()
+            if parent is not None:
+                QtCore.QCoreApplication.sendEvent(parent.verticalScrollBar(), event)
+            return True
+        return super().eventFilter(obj, event)
 
     def _mission_problem(self) -> str:
         if not self.sweep_mode:
