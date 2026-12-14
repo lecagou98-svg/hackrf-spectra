@@ -90,6 +90,9 @@ reçu est enregistré.
 
 Le logiciel ne fait que recevoir : il n'émet jamais.
 
+Fiche de terrain imprimable (déroulé d'une mission, bandes et réglages par type d'appareil) :
+[`docs/fiche-deroule-ose.md`](docs/fiche-deroule-ose.md), en PDF : `docs/fiche-deroule-ose.pdf`.
+
 ## Installation sous Ubuntu (22.04 ou plus récent)
 
 ```bash
