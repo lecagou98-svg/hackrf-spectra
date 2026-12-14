@@ -66,3 +66,47 @@ def test_error_says_when_file_exists_but_cannot_load(tmp_path):
     with pytest.raises(HackRFError) as err:
         load_library(str(bad))
     assert "fichier présent" in str(err.value)
+
+
+class _FakeLib:
+    """Imite libhackrf : enregistre les appels, renvoie HACKRF_SUCCESS."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __getattr__(self, name):
+        if not name.startswith("hackrf_"):
+            raise AttributeError(name)
+
+        def fn(*args):
+            self.calls.append((name, args))
+            return 0
+        return fn
+
+
+def test_start_sweep_passes_hackrf_sweep_parameters():
+    from hackrf_spectra.hw.hackrf import SWEEP_STYLE_INTERLEAVED, HackRF
+    lib = _FakeLib()
+    dev = HackRF(lib=lib)
+    got = []
+    dev.start_sweep([(2400, 2500), (863, 883)], 16384, 20_000_000, 7_500_000, got.append)
+    name, args = next(c for c in lib.calls if c[0] == "hackrf_init_sweep")
+    _dev, freqs, n_ranges, num_bytes, step, offset, style = args
+    assert list(freqs) == [2400, 2500, 863, 883]
+    assert (n_ranges, num_bytes, step, offset, style) == (2, 16384, 20_000_000, 7_500_000, SWEEP_STYLE_INTERLEAVED)
+    assert any(c[0] == "hackrf_start_rx_sweep" for c in lib.calls)
+    # Le rappel USB transmet une copie des octets reçus.
+    buf = (ctypes.c_uint8 * 32)(*range(32))
+    t = _Transfer(None, ctypes.cast(buf, ctypes.POINTER(ctypes.c_uint8)), 32, 32, None, None)
+    assert dev._callback_ref(ctypes.pointer(t)) == 0
+    assert got[0].tolist() == list(range(32))
+    dev.stop_rx()
+
+
+def test_real_library_has_sweep_functions():
+    try:
+        lib = load_library()
+    except HackRFError:
+        pytest.skip("libhackrf non installée")
+    assert lib.hackrf_init_sweep.argtypes is not None
+    assert lib.hackrf_start_rx_sweep.argtypes is not None

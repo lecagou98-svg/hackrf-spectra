@@ -11,12 +11,18 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
 from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
 from ..hw.source import HackRFSource, SimulatedSource, Source, TunerSettings
+from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGains, SweepSource
 from .spectrum_view import SpectrumView
+from .sweep_panel import SweepPanel
 
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
 SOURCE_SIMULATED = "Simulé"
 SOURCE_HACKRF = "HackRF One"
+MODE_ZOOM = "Zoom (temps réel, 20 MHz max)"
+MODE_SWEEP = "Balayage large bande"
 REFRESH_MS = 33  # ~30 images/s
+# Au-dessus, une porteuse approche la pleine échelle (0 dBFS ≈ -6 dB en échelle hackrf_sweep).
+SWEEP_SATURATION_DB = -10.0
 SATURATION_THRESHOLD = 0.001  # part d'échantillons à pleine échelle signalée comme saturation
 
 
@@ -31,11 +37,14 @@ def saturation_ratio(iq: np.ndarray) -> float:
 
 class MainWindow(QtWidgets.QMainWindow):
     def __init__(self, source_factory: Optional[Callable[[str], Source]] = None,
-                 settings: Optional[QtCore.QSettings] = None):
+                 settings: Optional[QtCore.QSettings] = None,
+                 sweep_source_factory: Optional[Callable[[str], SweepSource]] = None):
         super().__init__()
         self.setWindowTitle("HackRF Spectra")
         self.resize(1280, 800)
         self._source_factory = source_factory or self._default_source_factory
+        self._sweep_source_factory = sweep_source_factory or self._default_sweep_factory
+        self.sweep_source: Optional[SweepSource] = None
         self._settings = settings or QtCore.QSettings("hackrf-spectra", "hackrf-spectra")
         self.source: Optional[Source] = None
         self.processor = SpectrumProcessor()
@@ -45,7 +54,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self.view = SpectrumView()
         self.view.tune_requested.connect(self._on_tune_requested)
-        self.setCentralWidget(self.view)
+        self.sweep = SweepPanel(self)
+        self.sweep.tune_requested.connect(self._on_sweep_tune)
+        self.central_stack = QtWidgets.QStackedWidget()
+        self.central_stack.addWidget(self.view)
+        self.central_stack.addWidget(self.sweep.central)
+        self.setCentralWidget(self.central_stack)
         self._build_controls()
         self._build_status()
         self._load_settings()
@@ -53,6 +67,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._apply_levels()
 
         self.timer = QtCore.QTimer(self)
+        # Minuterie précise : sous Windows, la minuterie « grossière » par défaut suit le
+        # pas d'horloge système (~15,6 ms), ce qui transforme 33 ms en ~47 ms (21 images/s).
+        self.timer.setTimerType(QtCore.Qt.PreciseTimer)
         self.timer.setInterval(REFRESH_MS)
         self.timer.timeout.connect(self.refresh)
 
@@ -64,6 +81,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self.source_box = QtWidgets.QComboBox()
         self.source_box.addItems([SOURCE_HACKRF, SOURCE_SIMULATED])
         form.addRow("Source", self.source_box)
+        self.mode_box = QtWidgets.QComboBox()
+        self.mode_box.addItems([MODE_ZOOM, MODE_SWEEP])
+        self.mode_box.currentIndexChanged.connect(self._on_mode_changed)
+        form.addRow("Mode", self.mode_box)
         self.start_button = QtWidgets.QPushButton("Démarrer")
         self.start_button.setCheckable(True)
         self.start_button.toggled.connect(self._on_start_toggled)
@@ -72,20 +93,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.device_label.setWordWrap(True)
         form.addRow(self.device_label)
 
-        form.addRow(self._section("Réception"))
-        self.freq_spin = QtWidgets.QDoubleSpinBox()
-        self.freq_spin.setDecimals(6)
-        self.freq_spin.setRange(FREQ_MIN_HZ / 1e6, FREQ_MAX_HZ / 1e6)
-        self.freq_spin.setSuffix(" MHz")
-        self.freq_spin.setSingleStep(0.1)
-        self.freq_spin.setKeyboardTracking(False)
-        self.freq_spin.setValue(100.0)
-        form.addRow("Fréquence centrale", self.freq_spin)
-        self.rate_box = QtWidgets.QComboBox()
-        for r in SAMPLE_RATES_MHZ:
-            self.rate_box.addItem(f"{r:g} MHz", r * 1e6)
-        self.rate_box.setCurrentIndex(SAMPLE_RATES_MHZ.index(10.0))
-        form.addRow("Largeur affichée", self.rate_box)
+        form.addRow(self._section("Gains"))
         self.lna_spin = QtWidgets.QSpinBox()
         self.lna_spin.setRange(0, 40)
         self.lna_spin.setSingleStep(8)
@@ -101,6 +109,26 @@ class MainWindow(QtWidgets.QMainWindow):
         self.amp_check = QtWidgets.QCheckBox("Ampli RF (+11 dB)")
         self.amp_check.setToolTip("À éviter près d'émetteurs puissants : risque de saturation.")
         form.addRow(self.amp_check)
+
+        self.mode_stack = QtWidgets.QStackedWidget()
+        zoom_panel = QtWidgets.QWidget()
+        outer_form = form
+        form = QtWidgets.QFormLayout(zoom_panel)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.addRow(self._section("Réception"))
+        self.freq_spin = QtWidgets.QDoubleSpinBox()
+        self.freq_spin.setDecimals(6)
+        self.freq_spin.setRange(FREQ_MIN_HZ / 1e6, FREQ_MAX_HZ / 1e6)
+        self.freq_spin.setSuffix(" MHz")
+        self.freq_spin.setSingleStep(0.1)
+        self.freq_spin.setKeyboardTracking(False)
+        self.freq_spin.setValue(100.0)
+        form.addRow("Fréquence centrale", self.freq_spin)
+        self.rate_box = QtWidgets.QComboBox()
+        for r in SAMPLE_RATES_MHZ:
+            self.rate_box.addItem(f"{r:g} MHz", r * 1e6)
+        self.rate_box.setCurrentIndex(SAMPLE_RATES_MHZ.index(10.0))
+        form.addRow("Largeur affichée", self.rate_box)
 
         form.addRow(self._section("Affichage"))
         self.fft_box = QtWidgets.QComboBox()
@@ -128,6 +156,10 @@ class MainWindow(QtWidgets.QMainWindow):
         row.addWidget(self.maxhold_check)
         row.addWidget(self.maxhold_reset)
         form.addRow(row)
+        self.mode_stack.addWidget(zoom_panel)
+        self.mode_stack.addWidget(self.sweep.controls)
+        form = outer_form
+        form.addRow(self.mode_stack)
 
         form.addRow(self._section("Waterfall"))
         self.wf_low = QtWidgets.QDoubleSpinBox()
@@ -201,6 +233,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.smooth_spin.setValue(float(s.value("smoothing", 0.5)))
         self.wf_low.setValue(float(s.value("wf_low", -100.0)))
         self.wf_high.setValue(float(s.value("wf_high", -20.0)))
+        self.sweep.load_settings(s)
+        self.mode_box.setCurrentText(s.value("mode", MODE_ZOOM))
         # L'ampli RF n'est jamais réactivé automatiquement au démarrage.
 
     def _save_settings(self) -> None:
@@ -216,6 +250,8 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue("smoothing", self.smooth_spin.value())
         s.setValue("wf_low", self.wf_low.value())
         s.setValue("wf_high", self.wf_high.value())
+        s.setValue("mode", self.mode_box.currentText())
+        self.sweep.save_settings(s)
         s.sync()
 
     # -- source ----------------------------------------------------------------
@@ -224,6 +260,20 @@ class MainWindow(QtWidgets.QMainWindow):
         if kind == SOURCE_SIMULATED:
             return SimulatedSource()
         return HackRFSource()
+
+    @staticmethod
+    def _default_sweep_factory(kind: str) -> SweepSource:
+        if kind == SOURCE_SIMULATED:
+            return SimulatedSweepSource()
+        return HackRFSweepSource()
+
+    @property
+    def sweep_mode(self) -> bool:
+        return self.mode_box.currentText() == MODE_SWEEP
+
+    def sweep_gains(self) -> SweepGains:
+        return SweepGains(lna_db=self.lna_spin.value() // 8 * 8, vga_db=self.vga_spin.value() // 2 * 2,
+                          amp=self.amp_check.isChecked())
 
     def tuner_settings(self) -> TunerSettings:
         return TunerSettings(
@@ -236,19 +286,28 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def start(self) -> bool:
         info = None
+        kind = self.source_box.currentText()
         try:
-            self.source = self._source_factory(self.source_box.currentText())
-            self.source.apply(self.tuner_settings())
+            if self.sweep_mode:
+                plan = self.sweep.plan()  # ValueError si la plage est invalide
+                src = self.sweep_source = self._sweep_source_factory(kind)
+                src.gains = self.sweep_gains()
+                src.configure(plan)
+            else:
+                src = self.source = self._source_factory(kind)
+                src.apply(self.tuner_settings())
             # Infos lues avant le flux : pas de requête de contrôle pendant la réception.
             try:
-                info = self.source.device_info()
+                info = src.device_info()
             except HackRFError as exc:  # firmware ne répondant pas à toutes les requêtes
-                self.device_label.setText(f"{self.source.name} connecté\n(informations indisponibles : {exc})")
-            self.source.start()
-        except HackRFError as exc:
+                self.device_label.setText(f"{src.name} connecté\n(informations indisponibles : {exc})")
+            src.start()
+        except (HackRFError, ValueError) as exc:
             self._close_source()
             QtWidgets.QMessageBox.warning(self, "HackRF", str(exc))
             return False
+        if self.sweep_mode:
+            self.sweep.attach(self.sweep_source)
         if info:
             text = f"{info.board}\nFirmware : {info.firmware}"
             if info.serial and info.serial != "-":
@@ -258,6 +317,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.device_label.setText(text)
         self.source_box.setEnabled(False)
         self.processor.reset()
+        self._frames, self._fps_t0 = 0, time.monotonic()
         self.timer.start()
         return True
 
@@ -268,12 +328,22 @@ class MainWindow(QtWidgets.QMainWindow):
         self.device_label.setText("Aucun appareil")
         self.rate_status.setText("Réception arrêtée")
 
+    @property
+    def running(self) -> bool:
+        return self.source is not None or self.sweep_source is not None
+
     def _close_source(self) -> None:
         if self.source is not None:
             try:
                 self.source.close()
             finally:
                 self.source = None
+        if self.sweep_source is not None:
+            self.sweep.attach(None)
+            try:
+                self.sweep_source.close()
+            finally:
+                self.sweep_source = None
 
     def _on_start_toggled(self, checked: bool) -> None:
         if checked:
@@ -302,6 +372,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _apply_tuner(self) -> None:
         self._update_resolution()
+        if self.sweep_source is not None:
+            try:
+                self.sweep_source.apply_gains(self.sweep_gains())
+            except HackRFError as exc:
+                self.statusBar().showMessage(str(exc), 5000)
+            return
         if self.source is None:
             return
         try:
@@ -329,9 +405,12 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _apply_levels(self) -> None:
         self.view.set_levels(self.wf_low.value(), self.wf_high.value())
+        self.sweep.view.set_levels(self.wf_low.value(), self.wf_high.value())
 
     def _auto_levels(self) -> None:
-        low, high = self.view.auto_levels()
+        view = self.sweep.view if self.sweep_mode else self.view
+        low, high = view.auto_levels()
+        (self.view if self.sweep_mode else self.sweep.view).set_levels(low, high)
         for spin, v in ((self.wf_low, low), (self.wf_high, high)):
             spin.blockSignals(True)
             spin.setValue(v)
@@ -340,8 +419,31 @@ class MainWindow(QtWidgets.QMainWindow):
     def _on_tune_requested(self, hz: float) -> None:
         self.freq_spin.setValue(hz / 1e6)
 
+    def _on_sweep_tune(self, hz: float) -> None:
+        """Double-clic en balayage : passer en zoom sur ce signal (comme « JMP » du Looking Glass)."""
+        self.freq_spin.setValue(hz / 1e6)
+        self.mode_box.setCurrentText(MODE_ZOOM)
+
+    def _on_mode_changed(self) -> None:
+        sweep = self.sweep_mode
+        self.mode_stack.setCurrentIndex(1 if sweep else 0)
+        self.central_stack.setCurrentIndex(1 if sweep else 0)
+        if self.running:
+            # Un seul HackRF : on arrête un mode avant de relancer l'autre.
+            self.timer.stop()
+            self._close_source()
+            if not self.start():
+                self.stop()
+                self.start_button.blockSignals(True)
+                self.start_button.setChecked(False)
+                self.start_button.blockSignals(False)
+                self.start_button.setText("Démarrer")
+
     # -- boucle d'affichage ----------------------------------------------------
     def refresh(self) -> None:
+        if self.sweep_source is not None:
+            self._refresh_sweep()
+            return
         if self.source is None:
             return
         iq = self.source.read_latest(self.processor.samples_needed)
@@ -358,15 +460,30 @@ class MainWindow(QtWidgets.QMainWindow):
         sat = saturation_ratio(iq)
         self.sat_status.setText("SATURATION : baissez les gains" if sat > SATURATION_THRESHOLD else "")
 
+        self._count_frame(lambda: f"{self.source.samples_per_second / 1e6:.2f} Méch./s reçus")
+
+    def _count_frame(self, describe: Callable[[], str]) -> None:
         self._frames += 1
         now = time.monotonic()
         if now - self._fps_t0 >= 1.0:
             self.fps = self._frames / (now - self._fps_t0)
             self._frames, self._fps_t0 = 0, now
-            rate = self.source.samples_per_second
-            self.rate_status.setText(f"{rate / 1e6:.2f} Méch./s reçus, {self.fps:.0f} images/s")
+            self.rate_status.setText(f"{describe()}, {self.fps:.0f} images/s")
+
+    def _refresh_sweep(self) -> None:
+        frame = self.sweep.refresh()
+        if frame is None:
+            return
+        if frame.new_sweeps and frame.peak is not None:
+            i = int(np.nanargmax(frame.peak))
+            freqs = self.sweep_source.assembler.freqs
+            self.peak_status.setText(f"Pic : {freqs[i] / 1e6:.4f} MHz, {frame.peak[i]:.1f} dB")
+            self.sat_status.setText("Niveau proche de la saturation : baissez les gains"
+                                    if frame.peak[i] > SWEEP_SATURATION_DB else "")
+        self._count_frame(lambda: f"{frame.total_sweeps} balayages ({frame.sweeps_per_second:.1f}/s)")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self._save_settings()
+        self.sweep.shutdown()
         self.stop()
         super().closeEvent(event)

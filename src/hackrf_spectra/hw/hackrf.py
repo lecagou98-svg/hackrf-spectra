@@ -57,6 +57,10 @@ class _PartIdSerial(ctypes.Structure):
     ]
 
 
+# enum sweep_style de hackrf.h
+SWEEP_STYLE_LINEAR = 0
+SWEEP_STYLE_INTERLEAVED = 1
+
 SampleBlockCallback = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(_Transfer))
 
 
@@ -188,6 +192,10 @@ def _declare(lib: ctypes.CDLL) -> None:
         "hackrf_error_name": (ctypes.c_char_p, [ctypes.c_int]),
         "hackrf_library_version": (ctypes.c_char_p, []),
         "hackrf_library_release": (ctypes.c_char_p, []),
+        "hackrf_init_sweep": (ctypes.c_int, [dev, ctypes.POINTER(ctypes.c_uint16), ctypes.c_int,
+                                             ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
+                                             ctypes.c_int]),
+        "hackrf_start_rx_sweep": (ctypes.c_int, [dev, SampleBlockCallback, ctypes.c_void_p]),
     }
     for name, (restype, argtypes) in sig.items():
         fn = getattr(lib, name, None)
@@ -289,6 +297,10 @@ class HackRF:
         self._check(self._lib.hackrf_set_baseband_filter_bandwidth(self._dev, bw), "réglage du filtre")
         self.sample_rate = sps
 
+    def set_baseband_filter(self, hz: int) -> None:
+        bw = self._lib.hackrf_compute_baseband_filter_bw(int(hz))
+        self._check(self._lib.hackrf_set_baseband_filter_bandwidth(self._dev, bw), "réglage du filtre")
+
     def set_lna_gain(self, db: int) -> None:
         db = max(0, min(40, int(db) // 8 * 8))
         self._check(self._lib.hackrf_set_lna_gain(self._dev, db), "gain LNA")
@@ -317,6 +329,37 @@ class HackRF:
 
         self._callback_ref = SampleBlockCallback(_cb)  # garder une référence vivante
         self._check(self._lib.hackrf_start_rx(self._dev, self._callback_ref, None), "démarrage réception")
+
+    def start_sweep(self, ranges_mhz, num_bytes: int, step_width_hz: int, offset_hz: int,
+                    on_bytes: Callable[[np.ndarray], None],
+                    style: int = SWEEP_STYLE_INTERLEAVED) -> None:
+        """Lance le balayage natif (comme hackrf_sweep).
+
+        ``ranges_mhz`` : liste de couples (début, fin) en MHz entiers.
+        ``on_bytes`` reçoit une copie des octets bruts (blocs avec en-tête de fréquence)
+        depuis le fil USB : il doit rester court.
+        """
+        if not hasattr(self._lib, "hackrf_init_sweep"):
+            raise HackRFError("cette version de libhackrf ne gère pas le balayage (hackrf_init_sweep absent)")
+        flat = [int(v) for pair in ranges_mhz for v in pair]
+        freqs = (ctypes.c_uint16 * len(flat))(*flat)
+        self._check(self._lib.hackrf_init_sweep(self._dev, freqs, len(ranges_mhz), num_bytes,
+                                                step_width_hz, offset_hz, style), "initialisation du balayage")
+        self._on_samples = on_bytes
+
+        def _cb(transfer_ptr):
+            t = transfer_ptr.contents
+            n = t.valid_length
+            if n > 0 and self._on_samples is not None:
+                try:
+                    self._on_samples(np.ctypeslib.as_array(t.buffer, shape=(n,)).copy())
+                except Exception:
+                    return 0
+            return 0
+
+        self._callback_ref = SampleBlockCallback(_cb)
+        self._check(self._lib.hackrf_start_rx_sweep(self._dev, self._callback_ref, None),
+                    "démarrage du balayage")
 
     def stop_rx(self) -> None:
         if self._callback_ref is not None:
