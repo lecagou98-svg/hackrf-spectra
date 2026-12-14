@@ -1,6 +1,7 @@
 """WiFi Coconut en direct : lecture d'un pcap qui grandit, programme lancé et arrêté, import."""
 
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -126,7 +127,8 @@ def test_dialog_imports_capture_into_mission(tmp_path):
     assert "1 appareil(s), 3 trame(s)" in dlg.status.text()
     assert "Espressif" in dlg.device_list.item(0).text()
     report = dlg.stop()
-    assert "importé pour Bureau (1 observation(s))" in report
+    # Les trames sont regroupées par période : selon l'heure, 3 trames donnent 1 ou 2 observations.
+    assert re.search(r"importé pour Bureau \([12] observation\(s\)\)", report), report
     rec = m.inventory.imports[0]
     assert rec.source == "WiFi Coconut" and rec.fichier.startswith("coconut_") and rec.fichier.endswith(".pcap")
     assert (m.inventory.folder / rec.fichier).exists()
