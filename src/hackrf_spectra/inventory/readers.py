@@ -312,7 +312,60 @@ def _parse_dot11(frame: bytes) -> list[tuple[str, str, str, Optional[str]]]:
     return []
 
 
-def read_pcap(raw: bytes, clock_offset_s: float = 0.0, bucket_s: float = PCAP_BUCKET_S) -> ReadResult:
+class PcapAggregator:
+    """Regroupe les trames 802.11 en observations (un appareil par tranche de ``bucket_s``)."""
+
+    def __init__(self, linktype: int, clock_offset_s: float = 0.0, bucket_s: float = PCAP_BUCKET_S):
+        if linktype not in (DLT_IEEE802_11, DLT_IEEE802_11_RADIO):
+            raise InventoryFileError(f"capture pcap de type {linktype} : seules les captures Wi-Fi 802.11 "
+                                     "(radiotap) sont lues")
+        self.linktype = linktype
+        self.clock_offset_s = clock_offset_s
+        self.bucket_s = bucket_s
+        self.groups: dict[tuple[str, str, int], Observation] = {}
+        self.bad = 0
+        self.frames = 0
+
+    def add(self, t: float, pkt: bytes) -> None:
+        self.frames += 1
+        t -= self.clock_offset_s
+        rssi = freq = None
+        frame = pkt
+        if self.linktype == DLT_IEEE802_11_RADIO:
+            try:
+                hlen, rssi, freq, fcs = _radiotap(pkt)
+            except (struct.error, ValueError):
+                self.bad += 1
+                return
+            frame = pkt[hlen:]
+            if fcs and len(frame) >= 4:
+                frame = frame[:-4]
+        for mac, techno, name, ap in _parse_dot11(frame):
+            if is_multicast(mac):
+                continue
+            key = (mac, techno, int(t // self.bucket_s))
+            obs = self.groups.get(key)
+            if obs is None:
+                ch = None
+                if freq:
+                    ch = (freq - 2407) // 5 if 2412 <= freq <= 2472 else (14 if freq == 2484 else
+                                                                         ((freq - 5000) // 5 if 5160 <= freq <= 5885 else None))
+                self.groups[key] = Observation(mac, techno, t, rssi, name, freq, ch, ap=ap)
+            else:
+                obs.nombre += 1
+                if rssi is not None and (obs.rssi is None or rssi > obs.rssi):
+                    obs.rssi = rssi
+                if name and not obs.nom:
+                    obs.nom = name
+                if ap and not obs.ap:
+                    obs.ap = ap
+
+    def observations(self) -> list[Observation]:
+        return sorted(self.groups.values(), key=lambda o: o.t)
+
+
+def parse_pcap_header(raw: bytes) -> tuple[str, bool, int]:
+    """(boutisme, horodatage en ns, type de lien) de l'en-tête global d'un pcap."""
     if len(raw) < 24:
         raise InventoryFileError("fichier pcap trop court")
     magic = raw[:4]
@@ -327,55 +380,31 @@ def read_pcap(raw: bytes, clock_offset_s: float = 0.0, bucket_s: float = PCAP_BU
         raise InventoryFileError("ce n'est pas un fichier pcap")
     nano = magic in (b"\x4d\x3c\xb2\xa1", b"\xa1\xb2\x3c\x4d")
     linktype = struct.unpack_from(endian + "I", raw, 20)[0] & 0x0FFFFFFF
-    if linktype not in (DLT_IEEE802_11, DLT_IEEE802_11_RADIO):
-        raise InventoryFileError(f"capture pcap de type {linktype} : seules les captures Wi-Fi 802.11 "
-                                 "(radiotap) sont lues")
-    res = ReadResult(SOURCE_COCONUT)
-    groups: dict[tuple[str, str, int], Observation] = {}
-    off = 24
-    bad = 0
+    return endian, nano, linktype
+
+
+def iter_pcap_records(raw: bytes, offset: int, endian: str, nano: bool):
+    """Enregistrements complets à partir de ``offset`` : (heure, trame, position après la trame)."""
+    off = offset
     while off + 16 <= len(raw):
         sec, frac, incl, _orig = struct.unpack_from(endian + "IIII", raw, off)
-        off += 16
-        pkt = raw[off:off + incl]
-        off += incl
-        if len(pkt) < incl:
+        if off + 16 + incl > len(raw):
             break
-        t = sec + frac / (1e9 if nano else 1e6) - clock_offset_s
-        rssi = freq = None
-        frame = pkt
-        if linktype == DLT_IEEE802_11_RADIO:
-            try:
-                hlen, rssi, freq, fcs = _radiotap(pkt)
-            except (struct.error, ValueError):
-                bad += 1
-                continue
-            frame = pkt[hlen:]
-            if fcs and len(frame) >= 4:
-                frame = frame[:-4]
-        for mac, techno, name, ap in _parse_dot11(frame):
-            if is_multicast(mac):
-                continue
-            key = (mac, techno, int(t // bucket_s))
-            obs = groups.get(key)
-            if obs is None:
-                ch = None
-                if freq:
-                    ch = (freq - 2407) // 5 if 2412 <= freq <= 2472 else (14 if freq == 2484 else
-                                                                         ((freq - 5000) // 5 if 5160 <= freq <= 5885 else None))
-                groups[key] = Observation(mac, techno, t, rssi, name, freq, ch, ap=ap)
-            else:
-                obs.nombre += 1
-                if rssi is not None and (obs.rssi is None or rssi > obs.rssi):
-                    obs.rssi = rssi
-                if name and not obs.nom:
-                    obs.nom = name
-                if ap and not obs.ap:
-                    obs.ap = ap
-    if bad:
-        res.notes.append(f"{bad} trame(s) illisible(s) ignorée(s).")
-        res.ignored_rows = bad
-    res.observations = sorted(groups.values(), key=lambda o: o.t)
+        pkt = raw[off + 16:off + 16 + incl]
+        off += 16 + incl
+        yield sec + frac / (1e9 if nano else 1e6), pkt, off
+
+
+def read_pcap(raw: bytes, clock_offset_s: float = 0.0, bucket_s: float = PCAP_BUCKET_S) -> ReadResult:
+    endian, nano, linktype = parse_pcap_header(raw)
+    agg = PcapAggregator(linktype, clock_offset_s, bucket_s)
+    for t, pkt, _off in iter_pcap_records(raw, 24, endian, nano):
+        agg.add(t, pkt)
+    res = ReadResult(SOURCE_COCONUT)
+    if agg.bad:
+        res.notes.append(f"{agg.bad} trame(s) illisible(s) ignorée(s).")
+        res.ignored_rows = agg.bad
+    res.observations = agg.observations()
     return res
 
 

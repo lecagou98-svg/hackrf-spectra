@@ -153,7 +153,11 @@ class MissionPanel(QtCore.QObject):
         self.dev_import = QtWidgets.QPushButton("Importer un fichier (Pineapple, Coconut, WiGLE)…")
         self.dev_import.setToolTip("JSON Recon du Pineapple, pcap du WiFi Coconut ou CSV de l'appli WiGLE. "
                                    "Le fichier est lu et copié dans le dossier de mission ; rien n'est émis.")
+        self.dev_coconut = QtWidgets.QPushButton("Coconut en direct (écoute passive)…")
+        self.dev_coconut.setToolTip("Lance wifi_coconut (Hak5) sur le WiFi Coconut branché en USB, affiche les "
+                                    "appareils en direct et importe la capture à l'arrêt.")
         form.addRow(self.dev_import)
+        form.addRow(self.dev_coconut)
         self.window_spin = QtWidgets.QDoubleSpinBox()
         self.window_spin.setRange(0.5, 30)
         self.window_spin.setSingleStep(0.5)
@@ -211,6 +215,7 @@ class MissionPanel(QtCore.QObject):
         self.survey_list.itemDoubleClicked.connect(lambda _item: self._on_open_image())
         self.export_button.clicked.connect(self._on_export)
         self.dev_import.clicked.connect(self._ask_import_devices)
+        self.dev_coconut.clicked.connect(self._open_coconut)
         self.window_spin.valueChanged.connect(self._on_window)
         self.survey_list.currentItemChanged.connect(lambda *_: self._refresh_devices())
         self.dev_wl_add.clicked.connect(self._ask_device_whitelist_selected)
@@ -244,7 +249,7 @@ class MissionPanel(QtCore.QObject):
         m = self.mission
         has = m is not None
         for w in (self.folder_button, self.wl_add, self.wl_remove, self.wl_import, self.use_as_ref,
-                  self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.window_spin,
+                  self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.dev_coconut, self.window_spin,
                   self.dev_wl_add, self.dev_wl_manual, self.dev_wl_remove, self.dev_open_csv):
             w.setEnabled(has)
         if not has:
@@ -744,6 +749,18 @@ class MissionPanel(QtCore.QObject):
             QtWidgets.QMessageBox.information(self._parent_widget, "Inventaire", "Aucun fichier importé pour l'instant.")
             return
         self._open_path(path)
+
+    def coconut_dialog(self, capture_factory=None):
+        from .coconut_dialog import CoconutDialog
+
+        kwargs = {"capture_factory": capture_factory} if capture_factory is not None else {}
+        return CoconutDialog(self._parent_widget, self.mission.zones, self.zone_box.currentText(),
+                             self.mission.inventory.folder, self.import_devices, settings=self._settings, **kwargs)
+
+    def _open_coconut(self) -> None:
+        if self.mission is None:
+            return
+        self.coconut_dialog().exec()
 
     def _ask_import_devices(self) -> None:
         if self.mission is None:
