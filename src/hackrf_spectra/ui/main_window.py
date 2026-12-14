@@ -235,15 +235,20 @@ class MainWindow(QtWidgets.QMainWindow):
         )
 
     def start(self) -> bool:
+        info = None
         try:
             self.source = self._source_factory(self.source_box.currentText())
             self.source.apply(self.tuner_settings())
+            # Infos lues avant le flux : pas de requête de contrôle pendant la réception.
+            try:
+                info = self.source.device_info()
+            except HackRFError as exc:  # firmware ne répondant pas à toutes les requêtes
+                self.device_label.setText(f"{self.source.name} connecté\n(informations indisponibles : {exc})")
             self.source.start()
         except HackRFError as exc:
             self._close_source()
             QtWidgets.QMessageBox.warning(self, "HackRF", str(exc))
             return False
-        info = self.source.device_info()
         if info:
             text = f"{info.board}\nFirmware : {info.firmware}"
             if info.serial and info.serial != "-":
@@ -261,6 +266,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._close_source()
         self.source_box.setEnabled(True)
         self.device_label.setText("Aucun appareil")
+        self.rate_status.setText("Réception arrêtée")
 
     def _close_source(self) -> None:
         if self.source is not None:
@@ -271,11 +277,23 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _on_start_toggled(self, checked: bool) -> None:
         if checked:
-            ok = self.start()
+            # L'ouverture du HackRF peut prendre plusieurs secondes : on le montre, et
+            # le bouton désactivé ignore les clics faits pendant l'attente (sinon un
+            # second clic arrêterait aussitôt la réception).
+            self.start_button.setEnabled(False)
+            self.start_button.setText("Connexion…")
+            QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.WaitCursor)
+            try:
+                ok = self.start()
+            finally:
+                QtWidgets.QApplication.restoreOverrideCursor()
+                QtWidgets.QApplication.processEvents()
+                self.start_button.setEnabled(True)
             if not ok:
                 self.start_button.blockSignals(True)
                 self.start_button.setChecked(False)
                 self.start_button.blockSignals(False)
+                self.start_button.setText("Démarrer")
                 return
             self.start_button.setText("Arrêter")
         else:

@@ -261,8 +261,10 @@ class HackRF:
         self._check(self._lib.hackrf_board_id_read(self._dev, ctypes.byref(board_id)), "lecture carte")
         board = self._lib.hackrf_board_id_name(board_id.value)
         ps = _PartIdSerial()
-        self._check(self._lib.hackrf_board_partid_serialno_read(self._dev, ctypes.byref(ps)), "lecture n° de série")
-        serial = "".join(f"{v:08x}" for v in ps.serial_no)
+        if self._lib.hackrf_board_partid_serialno_read(self._dev, ctypes.byref(ps)) == HACKRF_SUCCESS:
+            serial = "".join(f"{v:08x}" for v in ps.serial_no)
+        else:
+            serial = ""  # certains firmwares ne répondent pas : non bloquant
         lib_version = ""
         if hasattr(self._lib, "hackrf_library_release"):
             rel = self._lib.hackrf_library_release()

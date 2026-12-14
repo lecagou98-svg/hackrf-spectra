@@ -71,3 +71,33 @@ def test_reduce_columns_keeps_peaks():
     out = reduce_columns(row, 4096)
     assert out.size <= 4096
     assert out.max() == -10
+
+
+def test_start_button_shows_state_and_device(window):
+    window.start_button.setChecked(True)
+    assert window.start_button.text() == "Arrêter"
+    assert window.start_button.isEnabled()
+    assert "Source simulée" in window.device_label.text()
+    assert "Firmware" in window.device_label.text()
+    assert not window.source_box.isEnabled()
+    window.start_button.setChecked(False)
+    assert window.start_button.text() == "Démarrer"
+    assert window.device_label.text() == "Aucun appareil"
+    assert window.rate_status.text() == "Réception arrêtée"
+
+
+def test_device_info_failure_does_not_block_start(app, tmp_path):
+    from hackrf_spectra.hw.hackrf import HackRFError
+
+    class NoInfoSource(SimulatedSource):
+        name = "HackRF"
+
+        def device_info(self):
+            raise HackRFError("lecture firmware a échoué")
+
+    settings = QtCore.QSettings(str(tmp_path / "t.ini"), QtCore.QSettings.IniFormat)
+    w = MainWindow(source_factory=lambda kind: NoInfoSource(), settings=settings)
+    w.start_button.setChecked(True)
+    assert w.start_button.text() == "Arrêter"
+    assert "informations indisponibles" in w.device_label.text()
+    w.close()
