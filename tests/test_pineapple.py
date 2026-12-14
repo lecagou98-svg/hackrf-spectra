@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import os
 import time
 import urllib.error
@@ -130,7 +131,9 @@ def test_dialog_scans_and_imports_into_mission(tmp_path):
     dlg.password.setText("secret")
     assert dlg.start_scan() == ""
     dlg.wait()
-    assert "importé (2 observations)" in dlg.report and "avançait de 3600 s" in dlg.report
+    # Le scan prend du temps réel : l'écart mesuré vaut 3600 s à quelques secondes près.
+    assert "importé (2 observations)" in dlg.report
+    assert re.search(r"avançait de 3[56]\d\d s", dlg.report), dlg.report
     rec = m.inventory.imports[0]
     assert rec.source == "Pineapple Recon" and rec.zone == "Bureau" and rec.decalageS == pytest.approx(3600, abs=5)
     assert (m.folder / "inventaire" / rec.fichier).exists() and rec.fichier.startswith("pineapple-recon_")
