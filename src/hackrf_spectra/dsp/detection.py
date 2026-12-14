@@ -15,7 +15,7 @@ from typing import Callable, Optional
 import numpy as np
 
 FLOOR_SEGMENT_HZ = 5e6        # tranche pour le percentile local
-FLOOR_PERCENTILE = 20.0
+FLOOR_PERCENTILE = 50.0      # plancher = niveau médian du bruit
 FLOOR_NEIGHBORHOOD_HZ = 40e6  # minimum glissant sur ±40 MHz (évite qu'un Wi-Fi relève le plancher)
 
 
@@ -38,6 +38,39 @@ def noise_floor(freqs: np.ndarray, db: np.ndarray) -> np.ndarray:
     else:
         local = seg_floor
     return np.repeat(local, seg)[:n].astype(np.float32)
+
+
+def _gamma_tail(x: float, k: int) -> float:
+    """P(G > x) pour G = moyenne de k exponentielles de moyenne 1 (loi Gamma(k, 1/k))."""
+    kx = k * x
+    # e^{-kx} Σ_{i<k} (kx)^i / i!, calculé en logarithmes pour rester stable.
+    i = np.arange(k)
+    log_terms = i * np.log(kx) - np.cumsum(np.log(np.maximum(i, 1))) - kx
+    m = log_terms.max()
+    return float(np.exp(m) * np.exp(log_terms - m).sum())
+
+
+def noise_guard_db(averaged: int, bins: int, sweeps: int = 1, false_alarm: float = 0.01) -> float:
+    """Écart minimal (dB au-dessus du bruit médian) pour qu'une case de bruit pur ne soit
+    détectée qu'avec une probabilité ``false_alarm`` par image.
+
+    Le bruit d'une case suit une loi Gamma : moyenne de ``averaged`` FFT, puis maximum
+    sur ``sweeps`` balayages et ``bins`` cases. Plus on moyenne, plus le seuil peut
+    être bas ; avec une seule FFT par bloc, il faut environ 13 dB pour 10 000 cases.
+    """
+    k = max(1, int(averaged))
+    p = false_alarm / max(1, bins * max(1, sweeps))
+    lo, hi = 1.0, 2.0
+    while _gamma_tail(hi, k) > p:
+        hi *= 2
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if _gamma_tail(mid, k) > p:
+            lo = mid
+        else:
+            hi = mid
+    median = max(1e-3, (k - 1 / 3 + 0.02 / k) / k)  # médiane de Gamma(k, 1/k), approchée
+    return float(10 * np.log10(hi / median))
 
 
 @dataclass

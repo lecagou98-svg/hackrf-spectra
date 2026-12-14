@@ -11,8 +11,8 @@ import numpy as np
 from PySide6 import QtCore, QtWidgets
 
 from ..dsp.bandplan import PRESETS, T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, band_name, t6_windows
-from ..dsp.detection import Persistence, SignalTracker, detect, noise_floor
-from ..dsp.sweep import (SWEEP_FREQ_MAX_MHZ, TUNE_STEP_MHZ, SweepFrame, SweepPlan,
+from ..dsp.detection import Persistence, SignalTracker, detect, noise_floor, noise_guard_db
+from ..dsp.sweep import (SWEEP_FREQ_MAX_MHZ, TUNE_STEP_MHZ, SweepFrame, SweepPlan, analysis_frames,
                          burst_intercept_probability, repeated_intercept_probability)
 from ..hw.sweep_source import SweepSource
 from ..io.sweep_csv import SweepCsvWriter, default_filename, read_sweep_csv
@@ -155,6 +155,8 @@ class SweepPanel(QtCore.QObject):
         self.threshold_spin.setRange(3, 40)
         self.threshold_spin.setValue(10)
         self.threshold_spin.setSuffix(" dB au-dessus du bruit")
+        self.threshold_spin.setToolTip("Écart au niveau médian du bruit. Avec des cases fines, le logiciel "
+                                       "relève ce seuil si nécessaire pour que le bruit seul ne déclenche pas.")
         form.addRow("Seuil", self.threshold_spin)
         self.markers_check = QtWidgets.QCheckBox("Repères sur le spectre")
         self.markers_check.setChecked(True)
@@ -312,7 +314,8 @@ class SweepPanel(QtCore.QObject):
                 held = self.persistence.update(frame.peak, now)
             self.view.update_spectrum(shown, held, waterfall_row=frame.peak)
             self._floor = noise_floor(freqs, frame.peak)
-            self._detections = detect(freqs, frame.peak, self.threshold_spin.value(), floor=self._floor)
+            self._detections = detect(freqs, frame.peak, self.effective_threshold(frame.new_sweeps),
+                                      floor=self._floor)
             self.tracker.update(self._detections)
             self._update_markers()
         elif frame.sweeps_per_second < 2 and frame.total_sweeps == 0:
@@ -326,6 +329,12 @@ class SweepPanel(QtCore.QObject):
             self._stats_t = now
             self._update_stats(frame)
         return frame
+
+    def effective_threshold(self, sweeps: int = 1) -> float:
+        """Seuil choisi, relevé si besoin pour que le bruit seul ne déclenche pas."""
+        plan = self.source.plan if self.source is not None else self.plan()
+        guard = noise_guard_db(analysis_frames(plan.fft_size), plan.total_bins, sweeps)
+        return max(self.threshold_spin.value(), guard)
 
     @property
     def persistence_enabled(self) -> bool:
@@ -365,6 +374,9 @@ class SweepPanel(QtCore.QObject):
                 f"longue que {_fmt_duration(period)} est toujours vue. Salve isolée de 10 ms : {_pct(p_10)} de "
                 f"chances par salve ; salve GSM (0,58 ms, 217 par s) : {_pct(p_gsm)} par salve, "
                 f"{_pct(repeated_intercept_probability(p_gsm, 217))} en 1 s.")
+        eff = self.effective_threshold(max(1, round(rate / 30)))
+        if eff > self.threshold_spin.value() + 0.05:
+            text += _fr(f" Seuil de détection relevé à {eff:.1f} dB") + " (cases fines : bruit plus dispersé)."
         if dropped:
             text += f" {dropped} transferts USB perdus (PC trop chargé)."
         self.poi_label.setText(text)

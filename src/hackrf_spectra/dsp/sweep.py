@@ -38,8 +38,10 @@ SEGMENT_HZ = SWEEP_SAMPLE_RATE // 4  # 5 MHz par tranche
 SWEEP_FREQ_MAX_MHZ = 6000           # limite haute utile du HackRF One
 BIN_WIDTH_MIN = 2445                # bornes de hackrf_sweep -w
 BIN_WIDTH_MAX = 5_000_000
-# Échantillons analysés par bloc (fin du bloc, après stabilisation de l'accord).
-ANALYSIS_SAMPLES = 2048
+# Échantillons analysés par bloc : tout le bloc, découpé en FFT successives dont
+# les puissances sont moyennées (hackrf_sweep n'en prend qu'une, en fin de bloc ;
+# avec des cases fines, son bruit varie alors de ±5 dB d'un balayage à l'autre).
+ANALYSIS_SAMPLES = SAMPLES_PER_BLOCK
 MAX_BINS = 1_000_000                # garde-fou mémoire / affichage
 
 # Durée approximative d'un pas (deux blocs) : la doc HackRF annonce 8 GHz/s,

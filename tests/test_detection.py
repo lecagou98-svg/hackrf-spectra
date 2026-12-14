@@ -94,3 +94,30 @@ def test_t6_plan_matches_the_form():
 def test_presets_are_valid_plans():
     for p in PRESETS:
         SweepPlan.create([(p.low_mhz, p.high_mhz)], p.bin_hz)
+
+
+def test_noise_guard_matches_gamma_statistics():
+    from hackrf_spectra.dsp.detection import noise_guard_db
+    # Une seule FFT (bruit exponentiel), 10 000 cases : ~13 dB au-dessus de la médiane.
+    assert noise_guard_db(1, 10_000, 3) == pytest.approx(13.4, abs=0.3)
+    # Plus on moyenne, plus le seuil nécessaire baisse.
+    assert noise_guard_db(4, 10_000) < noise_guard_db(1, 10_000)
+    assert noise_guard_db(400, 6000) < 2
+
+
+def test_fine_bins_no_false_detection_on_real_sweep_noise():
+    from hackrf_spectra.dsp.detection import noise_guard_db
+    from hackrf_spectra.dsp.sweep import SweepAssembler, analysis_frames
+    from hackrf_spectra.hw.source import SimulatedEmitter
+    from hackrf_spectra.hw.sweep_source import SimulatedSweepSource
+    src = SimulatedSweepSource(emitters=[SimulatedEmitter(2411.3e6, -30.0)], realtime=False)
+    src.plan = SweepPlan.create([(2400, 2420)], 10_000)
+    src.assembler = SweepAssembler(src.plan)
+    freqs = src.assembler.freqs
+    thr = max(10.0, noise_guard_db(analysis_frames(src.plan.fft_size), freqs.size, 3))
+    for _ in range(10):
+        src.generate(3)
+        frame = src.assembler.take()
+        found = detect(freqs, frame.peak, thr)
+        assert len(found) == 1, [f.freq_hz for f in found]
+        assert found[0].freq_hz == pytest.approx(2411.3e6, abs=10e3)
