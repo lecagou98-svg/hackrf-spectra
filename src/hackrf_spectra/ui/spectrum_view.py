@@ -54,7 +54,7 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         self.spectrum_plot.setMouseEnabled(x=True, y=True)
         self.curve = self.spectrum_plot.plot(pen=pg.mkPen("#ffd54f", width=1))
         self.max_curve = self.spectrum_plot.plot(pen=pg.mkPen("#ef5350", width=1))
-        self.ref_curve = self.spectrum_plot.plot(pen=pg.mkPen("#81c784", width=1, style=QtCore.Qt.DashLine))
+        self.ref_curve = self.spectrum_plot.plot(pen=pg.mkPen("#81c784", width=1))
         self.curve.setZValue(3)       # courbe principale au-dessus de la persistance
         self.max_curve.setZValue(2)
         self.ref_curve.setZValue(1)
@@ -176,6 +176,18 @@ class SpectrumView(pg.GraphicsLayoutWidget):
 
     def set_markers(self, freqs_hz: np.ndarray, levels_db: np.ndarray) -> None:
         self.markers.setData(np.asarray(freqs_hz) / 1e6, np.asarray(levels_db) + 2)
+
+    def lock_vertical(self, low: float, high: float) -> None:
+        """Échelle verticale fixe : la molette et le glisser ne zooment qu'en fréquence."""
+        self.spectrum_plot.setMouseEnabled(x=True, y=False)
+        self.spectrum_plot.setYRange(low, high, padding=0)
+
+    def show_range(self, f0_hz: float, f1_hz: float) -> None:
+        self.spectrum_plot.setXRange(f0_hz / 1e6, f1_hz / 1e6, padding=0)
+
+    def show_all(self) -> None:
+        if self._freqs_mhz is not None:
+            self.spectrum_plot.setXRange(float(self._freqs_mhz[0]), float(self._freqs_mhz[-1]), padding=0)
 
     def set_center_visible(self, visible: bool) -> None:
         self.center_line.setVisible(visible)

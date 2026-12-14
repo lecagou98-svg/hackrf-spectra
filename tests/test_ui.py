@@ -230,3 +230,20 @@ def test_waterfall_ring_keeps_newest_on_top(app):
     assert img[0, 0] == 255 and img[1, 0] == 127 and img[2, 0] == 0
     v.set_levels(-50, 0)  # recalcul de l'historique
     assert v.image.image[1, 0] == 0 and v.image.image[0, 0] == 255
+
+
+def test_sweep_view_navigation(sweep_window):
+    w = sweep_window
+    assert w.start()
+    _pump(w, 1)
+    p = w.sweep
+    p.goto_spin.setValue(2410.0)
+    x0, x1 = p.view.spectrum_plot.viewRange()[0]
+    assert (x0, x1) == pytest.approx((2407.5, 2412.5))
+    p.full_view.click()
+    x0, x1 = p.view.spectrum_plot.viewRange()[0]
+    assert x0 == pytest.approx(2400, abs=0.1) and x1 == pytest.approx(2500, abs=0.1)
+    p.y_low.setValue(-90)
+    p.y_high.setValue(-30)
+    assert p.view.spectrum_plot.viewRange()[1] == pytest.approx([-90, -30])
+    assert not p.view.spectrum_plot.vb.state["mouseEnabled"][1]

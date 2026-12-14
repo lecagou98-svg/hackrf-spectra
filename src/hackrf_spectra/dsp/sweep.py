@@ -38,10 +38,13 @@ SEGMENT_HZ = SWEEP_SAMPLE_RATE // 4  # 5 MHz par tranche
 SWEEP_FREQ_MAX_MHZ = 6000           # limite haute utile du HackRF One
 BIN_WIDTH_MIN = 2445                # bornes de hackrf_sweep -w
 BIN_WIDTH_MAX = 5_000_000
-# Échantillons analysés par bloc : tout le bloc, découpé en FFT successives dont
-# les puissances sont moyennées (hackrf_sweep n'en prend qu'une, en fin de bloc ;
-# avec des cases fines, son bruit varie alors de ±5 dB d'un balayage à l'autre).
-ANALYSIS_SAMPLES = SAMPLES_PER_BLOCK
+# Échantillons analysés par bloc : seulement les N derniers, comme hackrf_sweep.
+# Essai sur H4M (2026-12-14) : en analysant une plus grande part du bloc, une raie
+# parasite apparaissait dans les premières cases de chaque pas de 20 MHz, absente
+# des relevés hackrf_sweep. Le bloc qui ouvre un pas suit un saut d'accord de
+# 15 MHz (mode INTERLEAVED) et le début du bloc n'est probablement pas encore
+# stabilisé. On garde donc strictement la fin du bloc.
+ANALYSIS_SAMPLES = 0  # 0 = une seule FFT de N échantillons en fin de bloc
 MAX_BINS = 1_000_000                # garde-fou mémoire / affichage
 
 # Durée approximative d'un pas (deux blocs) : la doc HackRF annonce 8 GHz/s,
@@ -143,7 +146,7 @@ class SweepPlan:
 
 
 def analysis_frames(fft_size: int) -> int:
-    """Nombre de FFT moyennées par bloc (au moins 1, comme hackrf_sweep)."""
+    """Nombre de FFT moyennées par bloc (1, comme hackrf_sweep)."""
     return max(1, min(ANALYSIS_SAMPLES, SAMPLES_PER_BLOCK) // fft_size)
 
 

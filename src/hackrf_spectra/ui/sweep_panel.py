@@ -82,7 +82,7 @@ class SweepPanel(QtCore.QObject):
         self.view = SpectrumView()
         self.view.set_unit("dB")
         self.view.set_center_visible(False)
-        self.view.spectrum_plot.setYRange(-100, -10)
+        self.view.lock_vertical(-100, -10)
         self.view.tune_requested.connect(self.tune_requested)
         self.table = QtWidgets.QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(COLUMNS)
@@ -133,6 +133,36 @@ class SweepPanel(QtCore.QObject):
         form.addRow(self.plan_label)
 
         form.addRow(_section("Affichage"))
+        self.goto_spin = QtWidgets.QDoubleSpinBox()
+        self.goto_spin.setDecimals(3)
+        self.goto_spin.setRange(0, SWEEP_FREQ_MAX_MHZ)
+        self.goto_spin.setSuffix(" MHz")
+        self.goto_spin.setKeyboardTracking(False)
+        self.goto_span = QtWidgets.QComboBox()
+        for label, hz in (("± 0,5 MHz", 1e6), ("± 2,5 MHz", 5e6), ("± 10 MHz", 20e6)):
+            self.goto_span.addItem(label, hz)
+        self.goto_span.setCurrentIndex(1)
+        self.goto_button = QtWidgets.QPushButton("Aller")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.goto_spin, 2)
+        row.addWidget(self.goto_span, 1)
+        row.addWidget(self.goto_button)
+        form.addRow("Voir autour de", row)
+        self.full_view = QtWidgets.QPushButton("Vue complète")
+        form.addRow(self.full_view)
+        self.y_low = QtWidgets.QSpinBox()
+        self.y_low.setRange(-160, 20)
+        self.y_low.setValue(-100)
+        self.y_low.setSuffix(" dB")
+        self.y_high = QtWidgets.QSpinBox()
+        self.y_high.setRange(-160, 20)
+        self.y_high.setValue(-10)
+        self.y_high.setSuffix(" dB")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.y_low)
+        row.addWidget(QtWidgets.QLabel("à"))
+        row.addWidget(self.y_high)
+        form.addRow("Échelle verticale", row)
         self.display_box = QtWidgets.QComboBox()
         self.display_box.addItems([DISPLAY_PEAK, DISPLAY_MEAN])
         self.display_box.setToolTip("Crête : garde le maximum de chaque balayage reçu depuis l'image "
@@ -212,11 +242,29 @@ class SweepPanel(QtCore.QObject):
         self.stop_spin.valueChanged.connect(self._on_range_edited)
         self.bin_box.currentIndexChanged.connect(self._on_range_edited)
         self.persist_box.currentIndexChanged.connect(self._on_persistence)
+        self.goto_button.clicked.connect(self._goto)
+        self.goto_spin.valueChanged.connect(self._goto)
+        self.goto_span.currentIndexChanged.connect(self._goto)
+        self.full_view.clicked.connect(self.view.show_all)
+        self.y_low.valueChanged.connect(self._apply_y)
+        self.y_high.valueChanged.connect(self._apply_y)
         self.persist_reset.clicked.connect(self._reset_persistence)
         self.clear_list.clicked.connect(self.clear_signals)
         self.ref_button.clicked.connect(self._load_reference)
         self.ref_clear.clicked.connect(lambda: self.set_reference(None))
         self._on_persistence()
+
+    # -- vue ---------------------------------------------------------------------
+    def _goto(self) -> None:
+        f = self.goto_spin.value() * 1e6
+        half = float(self.goto_span.currentData()) / 2
+        self.view.show_range(f - half, f + half)
+
+    def _apply_y(self) -> None:
+        low, high = self.y_low.value(), self.y_high.value()
+        if high <= low:
+            high = low + 1
+        self.view.lock_vertical(low, high)
 
     # -- plan --------------------------------------------------------------------
     def set_range(self, low_mhz: int, high_mhz: int, bin_hz: Optional[int] = None) -> None:
@@ -393,7 +441,7 @@ class SweepPanel(QtCore.QObject):
                 margin = f"{s.max_db - floor[i]:.1f}"
             values = (f"{s.freq_hz / 1e6:.4f}", f"{s.max_db:.1f}",
                       f"{s.level_db:.1f}" if s.present else "—", margin, f"{s.width_hz / 1e3:.0f}",
-                      str(s.hits), f"{s.occupancy * 100:.0f} %", _fmt_time(s.first_seen), _fmt_time(s.last_seen),
+                      str(s.hits), _pct(s.occupancy) if s.occupancy > 0.0005 else "< 0,1 %", _fmt_time(s.first_seen), _fmt_time(s.last_seen),
                       band_name(s.freq_hz))
             for c, v in enumerate(values):
                 item = self.table.item(r, c)
@@ -538,6 +586,8 @@ class SweepPanel(QtCore.QObject):
         self.threshold_spin.setValue(float(s.value("sweep/threshold_db", 10.0)))
         self.persist_box.setCurrentIndex(int(s.value("sweep/persistence", 2)))
         self.display_box.setCurrentIndex(int(s.value("sweep/display", 0)))
+        self.y_low.setValue(int(s.value("sweep/y_low", -100)))
+        self.y_high.setValue(int(s.value("sweep/y_high", -10)))
 
     def save_settings(self, s: QtCore.QSettings) -> None:
         s.setValue("sweep/start_mhz", self.start_spin.value())
@@ -546,6 +596,8 @@ class SweepPanel(QtCore.QObject):
         s.setValue("sweep/threshold_db", self.threshold_spin.value())
         s.setValue("sweep/persistence", self.persist_box.currentIndex())
         s.setValue("sweep/display", self.display_box.currentIndex())
+        s.setValue("sweep/y_low", self.y_low.value())
+        s.setValue("sweep/y_high", self.y_high.value())
 
     def shutdown(self) -> None:
         self._t6_timer.stop()

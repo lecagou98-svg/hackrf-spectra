@@ -123,9 +123,9 @@ Organisation du code :
   Pour les salves courtes (GSM, DECT, balises), réduisez la plage : sur une fenêtre de
   20 MHz, le balayage repasse plusieurs centaines de fois par seconde.
 - Le plan de bandes est indicatif : la référence est le TNRBF de l'ANFR.
-- Différence avec `hackrf_sweep` : au lieu d'une seule FFT en fin de bloc, toutes les
-  FFT du bloc reçu (~0,4 ms) sont moyennées. Le plancher est le même en moyenne mais
-  beaucoup moins bruité avec des cases fines.
+- Comme `hackrf_sweep`, seule la fin de chaque bloc reçu est analysée (une FFT). Analyser
+  davantage du bloc faisait apparaître une raie parasite en début de chaque pas de
+  20 MHz (début de bloc probablement pas stabilisé après le changement de fréquence).
 - La détection compare chaque case au niveau médian du bruit local. Avec des cases
   fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
   (valeur affichée dans le panneau).
