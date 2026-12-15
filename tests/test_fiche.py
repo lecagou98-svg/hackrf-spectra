@@ -27,7 +27,7 @@ def test_pdf_matches_markdown():
     pypdf = pytest.importorskip("pypdf")
     reader = pypdf.PdfReader(str(PDF))
     creator = str(reader.metadata.get("/Creator", ""))
-    digest = hashlib.sha256(MD.read_bytes()).hexdigest()
+    digest = hashlib.sha256(MD.read_bytes().replace(b"\r\n", b"\n")).hexdigest()  # CRLF sous Windows
     assert creator.endswith(digest), "Le PDF ne correspond pas au Markdown de la fiche. " + REGEN
     first = reader.pages[0].extract_text()
     assert f"v{__version__}" in first

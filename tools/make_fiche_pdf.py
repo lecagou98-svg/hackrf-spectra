@@ -38,7 +38,8 @@ th { background-color: #e8e8e8; }
 
 
 def source_digest(path: Path = SOURCE) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """SHA-256 du Markdown, fins de ligne ramenées à LF (git sous Windows les passe en CRLF)."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def software_version() -> str:
