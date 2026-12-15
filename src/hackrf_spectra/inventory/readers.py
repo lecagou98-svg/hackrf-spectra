@@ -40,6 +40,8 @@ CELL_TYPES = {"GSM", "CDMA", "WCDMA", "LTE", "NR"}
 SOURCE_PINEAPPLE = "Pineapple Recon"
 SOURCE_COCONUT = "WiFi Coconut"
 SOURCE_WIGLE = "WiGLE"
+SOURCE_M5STICK = "Scanner M5StickC"
+SCANNER_FORMAT = "hackrf-spectra-scanner"
 
 # Une trame pcap sur mille ne doit pas faire une observation : on regroupe par appareil et par tranche.
 PCAP_BUCKET_S = 10.0
@@ -64,6 +66,7 @@ class Observation:
     nombre: int = 1               # trames regroupées (pcap)
     zone: str = ""                # renseignés à l'import dans la mission
     source: str = ""
+    ble_aleatoire: Optional[bool] = None  # type d'adresse BLE, si l'outil le donne
 
     def to_json(self) -> dict:
         d = {"mac": self.mac, "techno": self.techno, "t": round(self.t, 1)}
@@ -76,6 +79,8 @@ class Observation:
         if self.nombre != 1:
             d["nombre"] = self.nombre
         d["zone"], d["source"] = self.zone, self.source
+        if self.ble_aleatoire is not None:
+            d["ble_aleatoire"] = self.ble_aleatoire
         return d
 
     @classmethod
@@ -83,7 +88,7 @@ class Observation:
         return cls(mac=d["mac"], techno=d["techno"], t=float(d["t"]), rssi=d.get("rssi"), nom=d.get("nom", ""),
                    freq_mhz=d.get("freq_mhz"), canal=d.get("canal"), fabricant_id=d.get("fabricant_id"),
                    ap=d.get("ap"), nombre=int(d.get("nombre", 1)), zone=d.get("zone", ""),
-                   source=d.get("source", ""))
+                   source=d.get("source", ""), ble_aleatoire=d.get("ble_aleatoire"))
 
 
 @dataclass
@@ -379,6 +384,51 @@ def read_pcap(raw: bytes, clock_offset_s: float = 0.0, bucket_s: float = PCAP_BU
     return res
 
 
+# -- scanner passif maison (M5StickC Plus) ------------------------------------------------------
+def scanner_line_to_observation(d: dict, t: float) -> Optional[Observation]:
+    """Une ligne JSON du firmware ``firmware/m5stick-scanner`` → observation (None si inutilisable)."""
+    if not isinstance(d, dict):
+        return None
+    kind = d.get("type")
+    mac = normalize_mac(str(d.get("mac", "")))
+    if mac is None or kind not in ("wifi", "ble"):
+        return None
+    rssi = _int(d.get("rssi"))
+    if kind == "wifi":
+        ch = _int(d.get("ch"))
+        return Observation(mac, WIFI_AP, t, rssi, str(d.get("ssid") or ""), wifi_channel_to_mhz(ch), ch)
+    addr = d.get("addr")
+    return Observation(mac, BLE, t, rssi, str(d.get("name") or ""), fabricant_id=_int(d.get("mfg")),
+                       ble_aleatoire=None if addr not in ("public", "random") else addr == "random")
+
+
+def read_scanner_log(text: str, clock_offset_s: float = 0.0) -> ReadResult:
+    """Journal enregistré par hackrf-spectra : en-tête puis une ligne JSON par appareil, avec ``t`` (Unix)."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    try:
+        head = json.loads(lines[0]) if lines else {}
+    except json.JSONDecodeError:
+        head = {}
+    if not isinstance(head, dict) or head.get("format") != SCANNER_FORMAT:
+        raise InventoryFileError("journal sans en-tête « hackrf-spectra-scanner »")
+    res = ReadResult(SOURCE_M5STICK)
+    for ln in lines[1:]:
+        try:
+            d = json.loads(ln)
+        except json.JSONDecodeError:
+            res.ignored_rows += 1
+            continue
+        if not isinstance(d, dict) or d.get("type") in ("cycle", None) or "format" in d:
+            continue
+        t = _epoch(d.get("t"))
+        obs = scanner_line_to_observation(d, (t or 0) - clock_offset_s) if t else None
+        if obs is None:
+            res.ignored_rows += 1
+        else:
+            res.observations.append(obs)
+    return res
+
+
 # -- détection du format -------------------------------------------------------------------------------
 def read_file(path: str | Path, clock_offset_s: float = 0.0) -> ReadResult:
     """Reconnaît le format au contenu (et pas seulement à l'extension) et lit le fichier."""
@@ -398,6 +448,8 @@ def read_file(path: str | Path, clock_offset_s: float = 0.0) -> ReadResult:
     except UnicodeDecodeError as exc:
         raise InventoryFileError("format non reconnu (ni pcap, ni JSON Pineapple, ni CSV WiGLE)") from exc
     stripped = text.lstrip()
+    if stripped.startswith('{"format":"' + SCANNER_FORMAT) or stripped.startswith('{"format": "' + SCANNER_FORMAT):
+        return read_scanner_log(stripped, clock_offset_s)
     if stripped.startswith("{"):
         try:
             data = json.loads(stripped)
