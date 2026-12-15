@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 2, décembre 2026, pour HackRF Spectra v0.5 (avec le plan « Complément 4G/5G ») (HackRF One / PortaPack H4M en mode HackRF).
+Version 3, décembre 2026, pour HackRF Spectra v0.8 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne.
 
 Cette fiche dit **quoi faire, dans quel ordre, sur quelles fréquences et avec quels réglages**.
@@ -41,6 +41,7 @@ Trois règles à garder en tête :
       GSM/3G/4G, lame 2,4/5/5,8 GHz. Ampli externe 20 dB si vous l'utilisez.
 - [ ] PC chargé, logiciel testé la veille (« Source : HackRF », « Démarrer »).
 - [ ] Smartphone avec l'application BLE, Flipper Zero, WiFi Pineapple / Coconut si prévus (fiche T9).
+      Pineapple : câble USB-C et alimentation de 2 A (section 6.10), mot de passe connu.
 - [ ] Autorisation écrite du client présente au dossier.
 
 ---
@@ -315,6 +316,8 @@ reste en Wi-Fi vient d'un autre appareil (ou du voisinage, à vérifier par le n
 
 **Limite.** Le Wi-Fi 6E (5945–6425 MHz) n'est vu que jusqu'à 6000 MHz.
 
+**Identifier.** Le WiFi Pineapple donne la liste des réseaux et appareils Wi-Fi (section 6.10).
+
 ### 6.6 Bluetooth et balises BLE (AirTag, SmartTag, Tile…)
 
 **Comment ça émet.** Bluetooth classique : saute sur 79 canaux de 1 MHz entre 2402 et
@@ -396,6 +399,56 @@ Les capteurs d'alarme, stations météo et compteurs du client vont en liste bla
 
 ---
 
+### 6.10 Brancher le WiFi Pineapple Mark VII au PC (inventaire Wi-Fi, fiche T9)
+
+Le HackRF voit l'énergie ; le Pineapple donne les **noms de réseaux (SSID), adresses MAC et
+canaux** des appareils Wi-Fi. Le logiciel ne lui demande qu'un scan **Recon** (écoute) :
+pas de PineAP, pas de désauthentification, pas de modules.
+
+| Point | Valeur |
+| --- | --- |
+| Branchement | Câble USB-C entre le Pineapple et le PC. Sur le PC, il apparaît comme une **carte réseau** (adaptateur Ethernet) |
+| Adresse de l'interface | **http://172.16.42.1:1471** (le « :1471 » est obligatoire) |
+| Identifiant | `root`, et le mot de passe choisi à l'installation du Pineapple |
+| Alimentation | Le fabricant demande une source d'au moins **2 A**. Un port USB de PC en fournit souvent moins (0,5 A en USB 2, 0,9 A en USB 3) : s'il s'éteint ou redémarre, branchez-le sur un concentrateur (hub) USB alimenté ou un port USB-C qui fournit plus de courant |
+| Démarrage | Attendre 2 à 3 minutes après le branchement (10 à 15 minutes au tout premier démarrage) |
+
+**Vérifier le branchement.** Ouvrez le navigateur à l'adresse `http://172.16.42.1:1471` :
+la page de connexion du Pineapple doit s'afficher. Sinon, attendez la fin du démarrage, puis
+vérifiez le câble et l'alimentation.
+
+**Méthode 1 : scan en direct depuis le logiciel (le Pineapple reste branché).**
+
+1. Panneau Mission, section « Appareils Wi-Fi / Bluetooth » :
+   « Pineapple en direct (scan Recon)… ».
+2. « Adresse » `172.16.42.1`, port `1471`, « Identifiant » `root`, « Mot de passe »
+   (il n'est pas enregistré), « Zone » = la pièce, « Durée du scan » 60 s,
+   « Bandes » « 2,4 et 5 GHz ». « Lancer le scan ».
+3. Le compte rendu indique le nombre d'appareils importés pour la zone. Le fichier JSON est
+   gardé dans le dossier `inventaire/` de la mission, avec son empreinte SHA-256.
+
+**Méthode 2 : fichier (si le scan en direct ne marche pas).**
+
+1. Dans le navigateur, page **Recon** du Pineapple : lancez un scan dans la pièce, puis
+   téléchargez les résultats au format JSON.
+2. Dans le logiciel : « Importer un fichier (Pineapple, Coconut, WiGLE)… », choisissez le
+   JSON et la zone.
+
+**Ensuite.** Cliquez sur un relevé de la même pièce et du même moment dans « Relevés de la
+mission » : la liste des appareils présents se remplit. Les appareils du client vont en
+liste blanche (« Liste blanche : appareil sélectionné… »).
+
+**Pièges.**
+
+- **Le Pineapple émet lui aussi.** Il diffuse son propre réseau Wi-Fi d'administration (et,
+  selon ses réglages, d'autres réseaux). Faites le scan Recon **en dehors** des relevés
+  HackRF et débranchez-le pendant les relevés. Sinon, il apparaît en rouge à 2,4 ou 5 GHz.
+- Le PC doit rester en mode avion pendant les relevés ; la liaison USB avec le Pineapple
+  n'est pas du Wi-Fi et fonctionne en mode avion.
+- Comparez l'heure du Pineapple à celle du PC au début de la mission : en direct, le
+  logiciel corrige un écart de plus de 2 minutes ; pour un import de fichier, indiquez
+  l'écart en secondes.
+
 ## 7. Localiser un signal (fiche T8)
 
 1. Dans la liste des signaux, double-clic sur la ligne (ou « Écouter en mode zoom ») :
@@ -466,6 +519,8 @@ des bandes de fréquences (TNRBF) de l'ANFR.
   https://www.arcep.fr/fileadmin/reprise/dossiers/frequences/attributions-frequences-operateurs-mobiles-metropole-novembre2020.pdf
 - Arcep, « Le patrimoine de fréquences des opérateurs mobiles » :
   https://www.arcep.fr/la-regulation/grands-dossiers-reseaux-mobiles/la-couverture-mobile-en-metropole/le-patrimoine-de-frequences-des-operateurs-mobiles.html
+- Hak5, documentation du WiFi Pineapple Mark VII (branchement USB, adresse 172.16.42.1:1471,
+  alimentation 2 A) : https://docs.hak5.org/wifi-pineapple
 - ANFR, Tableau national de répartition des bandes de fréquences (TNRBF).
 - Essais de HackRF Spectra sur PortaPack H4M, décembre 2026 (gains, téléphone vu en 1800 MHz,
   artefacts de début de pas).
