@@ -24,8 +24,8 @@ faux points d'accès).
   Pour chacun, il donne le **type exact d'adresse** (publique ou aléatoire), ce que WiGLE ne donne
   pas : le logiciel n'affiche donc un fabricant d'après la MAC que si l'adresse est publique.
 - Il ne voit pas le Bluetooth « classique » (oreillettes anciennes), ni la 4G/5G.
-- Un cycle dure environ 8 s (Wi-Fi sur 13 canaux, puis 4 s de BLE) ; la LED rouge clignote à
-  chaque cycle.
+- Un cycle dure environ 8 s (Wi-Fi sur 13 canaux, puis 4 s de BLE). L'écran et la LED restent
+  éteints : seul le moniteur série (ou hackrf-spectra) montre que le boîtier travaille.
 
 ## 1. Installer le firmware (une seule fois)
 
@@ -47,9 +47,30 @@ faux points d'accès).
    docs.m5stack.com, débranchez et rebranchez le boîtier (la documentation M5Stack précise qu'il
    faut parfois installer ce pilote deux fois).
 7. Cliquez sur la flèche **Upload** (Téléverser). Attendez « Done uploading ».
-8. Pour vérifier : menu **Tools > Serial Monitor**, vitesse **115200**. Des lignes
-   `{"type":"wifi",...}` et `{"type":"ble",...}` défilent. **Fermez ensuite le moniteur série**
-   (sinon hackrf-spectra ne pourra pas ouvrir le port), puis fermez Arduino IDE.
+8. Pour vérifier : menu **Tools > Serial Monitor**, vitesse **115200** (liste en bas à droite
+   du moniteur), puis appuyez une fois sur le bouton de reset du boîtier (petit bouton sur le
+   côté gauche) pour revoir le démarrage. Vous devez lire :
+
+   ```
+   m5stick-scanner : demarrage
+   m5stick-scanner : cause du dernier redemarrage = mise sous tension
+   m5stick-scanner : memoire libre = ... octets
+   m5stick-scanner : Wi-Fi pret (scan passif)
+   m5stick-scanner : Bluetooth pret (scan passif)
+   m5stick-scanner : memoire libre = ... octets
+   m5stick-scanner : pret, premier cycle Wi-Fi puis BLE (environ 8 s)
+   {"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}
+   ```
+
+   puis des lignes `{"type":"wifi",...}`, `{"type":"ble",...}` et `{"type":"cycle","n":1}`.
+   **Fermez ensuite le moniteur série** (sinon hackrf-spectra ne pourra pas ouvrir le port),
+   puis fermez Arduino IDE.
+
+   En cas de problème : si les lignes `m5stick-scanner : demarrage` reviennent sans cesse, le
+   boîtier redémarre en boucle ; la ligne « cause du dernier redemarrage » dit pourquoi
+   (PLANTAGE, BAISSE DE TENSION…). Notez la dernière ligne lisible avant le redémarrage.
+   Si le moniteur n'affiche que des carrés, vérifiez la vitesse 115200 et que la carte choisie
+   est bien **M5StickCPlus**.
 
 Pour revenir au firmware d'origine plus tard, suivez la page « restore factory » du M5StickC
 Plus sur docs.m5stack.com.

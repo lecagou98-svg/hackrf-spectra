@@ -17,20 +17,51 @@
  *
  * Compilation : Arduino IDE 2, carte « M5StickCPlus » du paquet « esp32 by Espressif Systems »
  * version 3.3.x (pas 4.x, dont l'API BLE est différente). Aucune bibliothèque à ajouter.
- * L'écran reste éteint ; la LED rouge clignote à chaque cycle de scan.
+ * L'écran reste éteint et la LED n'est pas utilisée.
+ *
+ * Diagnostic : au démarrage, des lignes lisibles commençant par « m5stick-scanner : » sont
+ * écrites dans le moniteur série (cause du dernier redémarrage, Wi-Fi prêt, Bluetooth prêt,
+ * « m5stick-scanner prêt »). hackrf-spectra les ignore (il ne lit que les lignes JSON).
+ * Si le boîtier redémarre en boucle, ces lignes se répètent et la cause s'affiche.
  *
  * Licence : GPL-3.0-or-later (comme hackrf-spectra).
  */
 
 #include <Arduino.h>
+#include <esp_system.h>
 #include <WiFi.h>
 #include <BLEDevice.h>
 #include <BLEScan.h>
 #include <BLEAdvertisedDevice.h>
 
-static const int LED_PIN = 10;              // LED rouge du M5StickC Plus (active à l'état bas)
 static const uint32_t WIFI_MS_PER_CHANNEL = 250;
 static const uint32_t BLE_SCAN_SECONDS = 4;
+static const uint32_t HELLO_EVERY_CYCLES = 10;   // ré-annonce périodique (logiciel lancé après le boîtier)
+static const char HELLO[] =
+    "{\"format\":\"hackrf-spectra-scanner\",\"version\":1,\"materiel\":\"M5StickC Plus\"}";
+
+// Ligne lisible pour le moniteur série, vidée tout de suite (visible même si un plantage suit).
+static void diag(const char *msg) {
+  Serial.print("m5stick-scanner : ");
+  Serial.println(msg);
+  Serial.flush();
+}
+
+static const char *resetReasonText(esp_reset_reason_t r) {
+  switch (r) {
+    case ESP_RST_POWERON:   return "mise sous tension";
+    case ESP_RST_EXT:       return "broche de reset";
+    case ESP_RST_SW:        return "redemarrage logiciel";
+    case ESP_RST_PANIC:     return "PLANTAGE (exception)";
+    case ESP_RST_INT_WDT:   return "PLANTAGE (chien de garde interruption)";
+    case ESP_RST_TASK_WDT:  return "PLANTAGE (chien de garde tache)";
+    case ESP_RST_WDT:       return "PLANTAGE (chien de garde)";
+    case ESP_RST_DEEPSLEEP: return "reveil de veille";
+    case ESP_RST_BROWNOUT:  return "BAISSE DE TENSION (alimentation ou batterie)";
+    case ESP_RST_SDIO:      return "SDIO";
+    default:                return "inconnue";
+  }
+}
 
 static void printJsonString(const char *s) {
   Serial.print('"');
@@ -79,23 +110,35 @@ static PassiveCallbacks callbacks;
 static uint32_t cycle = 0;
 
 void setup() {
-  pinMode(LED_PIN, OUTPUT);
-  digitalWrite(LED_PIN, HIGH);
   Serial.begin(115200);
-  delay(200);
+  delay(1500);  // laisse le temps au moniteur série / au PC d'ouvrir le port
+  Serial.println();
+  diag("demarrage");
+  char buf[96];
+  snprintf(buf, sizeof buf, "cause du dernier redemarrage = %s", resetReasonText(esp_reset_reason()));
+  diag(buf);
+  snprintf(buf, sizeof buf, "memoire libre = %lu octets", (unsigned long)ESP.getFreeHeap());
+  diag(buf);
+
   WiFi.mode(WIFI_STA);   // mode station, jamais connecté : aucune trame émise par le scan passif
   WiFi.disconnect();
+  diag("Wi-Fi pret (scan passif)");
+
   BLEDevice::init("");
   bleScan = BLEDevice::getScan();
   bleScan->setActiveScan(false);  // PASSIF
   bleScan->setAdvertisedDeviceCallbacks(&callbacks, false);
   bleScan->setInterval(100);
   bleScan->setWindow(99);
-  Serial.println("{\"format\":\"hackrf-spectra-scanner\",\"version\":1,\"materiel\":\"M5StickC Plus\"}");
+  diag("Bluetooth pret (scan passif)");
+
+  snprintf(buf, sizeof buf, "memoire libre = %lu octets", (unsigned long)ESP.getFreeHeap());
+  diag(buf);
+  diag("pret, premier cycle Wi-Fi puis BLE (environ 8 s)");
+  Serial.println(HELLO);
 }
 
 void loop() {
-  digitalWrite(LED_PIN, LOW);
   int n = WiFi.scanNetworks(false, true, true, WIFI_MS_PER_CHANNEL);  // asynchrone non, cachés oui, PASSIF oui
   for (int i = 0; i < n; ++i) {
     String mac = WiFi.BSSIDstr(i);
@@ -107,8 +150,10 @@ void loop() {
     Serial.printf(",\"rssi\":%d,\"ch\":%d}\n", (int)WiFi.RSSI(i), (int)WiFi.channel(i));
   }
   WiFi.scanDelete();
-  digitalWrite(LED_PIN, HIGH);
   bleScan->start(BLE_SCAN_SECONDS, false);
   bleScan->clearResults();
   Serial.printf("{\"type\":\"cycle\",\"n\":%lu}\n", (unsigned long)++cycle);
+  if (cycle % HELLO_EVERY_CYCLES == 0) {
+    Serial.println(HELLO);
+  }
 }

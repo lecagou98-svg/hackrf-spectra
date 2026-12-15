@@ -115,13 +115,7 @@ class M5StickDialog(QtWidgets.QDialog):
             if o.rssi is not None:
                 text += f", {o.rssi} dBm"
             self.device_list.addItem(text)
-        if rec.error:
-            self.status.setText(rec.error)
-        elif rec.hello is None and rec.cycles == 0 and not devices:
-            self.status.setText("Écoute en cours… Si rien n'arrive après 15 s, vérifiez le port et que le "
-                                "firmware m5stick-scanner est bien installé.")
-        else:
-            self.status.setText(f"Écoute en cours : {len(devices)} appareil(s), {rec.cycles} cycle(s) de scan.")
+        self.status.setText(scanner_status(rec, len(devices)))
 
     def stop(self) -> str:
         rec, self.receiver = self.receiver, None
@@ -162,3 +156,19 @@ class M5StickDialog(QtWidgets.QDialog):
         if self.receiver is not None:
             self.start_button.setChecked(False)
         super().reject()
+
+
+def scanner_status(rec, n_devices: int) -> str:
+    """Texte d'état de l'écoute, avec le diagnostic du firmware s'il redémarre."""
+    if rec.error:
+        return rec.error
+    reboot = ""
+    if rec.boots > 1:
+        reboot = (f" Attention : le boîtier a redémarré {rec.boots} fois pendant l'écoute "
+                  f"(cause : {rec.boot_cause or 'inconnue'} ; dernière étape : {rec.last_diag}).")
+    if rec.hello is None and rec.cycles == 0 and n_devices == 0:
+        if rec.last_diag:
+            return f"Boîtier détecté, démarrage en cours : {rec.last_diag}.{reboot}"
+        return ("Écoute en cours… Si rien n'arrive après 15 s, vérifiez le port et que le "
+                "firmware m5stick-scanner est bien installé (version avec lignes de diagnostic).")
+    return f"Écoute en cours : {n_devices} appareil(s), {rec.cycles} cycle(s) de scan.{reboot}"
