@@ -118,6 +118,20 @@ def _with_devices(signal: dict, text: str) -> dict:
     return out
 
 
+
+def missions_root(folder: str | Path) -> Path:
+    """Dossier où ranger une nouvelle mission : jamais à l'intérieur d'une autre mission.
+
+    Si l'on choisit par erreur le dossier d'une mission existante (ou un de ses sous-dossiers),
+    la nouvelle mission est créée à côté d'elle, pas dedans.
+    """
+    folder = Path(folder)
+    root = folder
+    for p in (folder, *folder.parents):
+        if (p / STATE_NAME).is_file():
+            root = p.parent
+    return root
+
 class Mission:
     def __init__(self, folder: str | Path, name: str, sheet: Optional[MissionSheet] = None,
                  created: Optional[str] = None):
@@ -141,7 +155,7 @@ class Mission:
         label = sheet.dossier if sheet else name
         if not label.strip():
             raise ValueError("donnez un nom à la mission")
-        base = Path(parent) / f"{today:%Y-%m-%d}_{slug(label)}"
+        base = missions_root(parent) / f"{today:%Y-%m-%d}_{slug(label)}"
         folder, k = base, 2
         while folder.exists():
             folder = base.with_name(f"{base.name}-{k}")
