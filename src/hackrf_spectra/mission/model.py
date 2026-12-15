@@ -7,7 +7,8 @@ Un dossier par mission (sur la clé chiffrée) :
   et le fichier brut de tous les balayages (``…_brut.csv``) ;
 - ``synthese-signaux.csv`` : tous les signaux de tous les relevés, pour le rapport
   (séparateur « ; », s'ouvre dans Excel) ;
-- ``paquet-intelliris_…/`` : paquets exportés pour Intelliris (manifeste + PNG + CSV).
+- ``paquet-intelliris_…/`` : paquets exportés pour Intelliris (manifeste + PNG + CSV) ;
+  le manifeste reprend aussi les détections Wi-Fi, Bluetooth et Sub-GHz (format v2).
 
 Les fichiers sont nommés comme dans le guide : ``AAAA-MM-JJ_salle_antenne_gains``,
 suivis du type de relevé et de l'heure (``_REF_093012``) pour rester uniques.
@@ -308,14 +309,28 @@ class Mission:
         return path
 
     # -- export ------------------------------------------------------------------------
+    def detections(self, zones=None) -> list[dict]:
+        """Détections Wi-Fi, Bluetooth et Sub-GHz au format d'échange (voir ``detections.py``)."""
+        from .detections import mission_detections
+        return mission_detections(self, zones)
+
     def export(self, surveys: Optional[list[Survey]] = None, software_version: str = "",
-               device: Optional[dict] = None, when: Optional[_dt.datetime] = None) -> list[Path]:
-        """Exporte un ou plusieurs paquets Intelliris (100 relevés au plus par paquet)."""
+               device: Optional[dict] = None, when: Optional[_dt.datetime] = None,
+               include_detections: bool = True) -> list[Path]:
+        """Exporte un ou plusieurs paquets Intelliris (100 relevés au plus par paquet).
+
+        Les détections (toutes, ou celles des zones des relevés choisis) vont dans le
+        premier paquet, qui passe alors en version 2 du format.
+        """
+        everything = surveys is None
         surveys = list(self.surveys if surveys is None else surveys)
-        if not surveys:
-            raise ValueError("aucun relevé à exporter")
+        detections: list[dict] = []
+        if include_detections:
+            detections = self.detections(None if everything else {s.zone for s in surveys})
+        if not surveys and not detections:
+            raise ValueError("aucun relevé ni aucune détection à exporter")
         when = when or _dt.datetime.now()
-        chunks = [surveys[i:i + MAX_SURVEYS] for i in range(0, len(surveys), MAX_SURVEYS)]
+        chunks = [surveys[i:i + MAX_SURVEYS] for i in range(0, len(surveys), MAX_SURVEYS)] or [[]]
         out = []
         for k, chunk in enumerate(chunks, 1):
             name = f"paquet-intelliris_{when:%Y-%m-%d_%H%M%S}" + (f"_{k}" if len(chunks) > 1 else "")
@@ -327,5 +342,6 @@ class Mission:
                 if s.donnees:
                     files["DONNEES"] = self.path(s.donnees)
                 items.append((s.exchange_entry(self.devices_comment), files))
-            out.append(export_package(self.folder / name, items, software_version, device, self.sheet).parent)
+            out.append(export_package(self.folder / name, items, software_version, device, self.sheet,
+                                      detections if k == 1 else ()).parent)
         return out

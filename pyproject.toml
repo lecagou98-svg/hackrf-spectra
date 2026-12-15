@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hackrf-spectra"
-version = "0.9.2"
+version = "0.9.4"
 description = "Analyseur de spectre PC pour HackRF One (spectre + waterfall, balayage, démodulation)"
 readme = "README.md"
 license = "GPL-3.0-or-later"

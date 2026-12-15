@@ -11,6 +11,7 @@ cours (ce qui a été reçu est enregistré).
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import time
 from pathlib import Path
 from typing import Callable, Optional
@@ -21,7 +22,7 @@ from .. import __version__
 from ..inventory.model import DeviceWhitelistEntry, local_time
 from ..inventory.readers import TECHNO_LABELS, InventoryFileError
 from ..mission.compare import WhitelistEntry, whitelist_tolerance
-from ..mission.intelliris import MAX_SIGNALS, SURVEY_TYPES, MissionFileError, read_mission_sheet
+from ..mission.intelliris import MANIFEST_NAME, MAX_SIGNALS, SURVEY_TYPES, MissionFileError, read_mission_sheet
 from ..mission.model import Mission, Survey, gains_text, iso_now
 from ..mission.recorder import SurveyRecorder
 from ..mission.report import render_survey_png
@@ -200,6 +201,13 @@ class MissionPanel(QtCore.QObject):
         row.addWidget(self.dev_open_csv)
         form.addRow(row)
 
+        self.export_detections = QtWidgets.QCheckBox("Inclure les détections Wi-Fi, Bluetooth et Sub-GHz")
+        self.export_detections.setChecked(True)
+        self.export_detections.setToolTip(
+            "Appareils de l'inventaire (Pineapple, M5StickC, Coconut, WiGLE) et télécommandes décodées par le Flipper, "
+            "par zone. Le paquet passe alors en version 2 du format : il faut un Intelliris à jour. "
+            "Décochez pour un Intelliris ancien (relevés spectraux seulement).")
+        form.addRow(self.export_detections)
         self.export_button = QtWidgets.QPushButton("Exporter le paquet pour Intelliris")
         form.addRow(self.export_button)
         self.export_label = QtWidgets.QLabel()
@@ -865,7 +873,8 @@ class MissionPanel(QtCore.QObject):
     def export(self) -> list[Path]:
         if self.mission is None:
             raise ValueError("aucune mission ouverte")
-        return self.mission.export(software_version=__version__, device=self._device_info())
+        return self.mission.export(software_version=__version__, device=self._device_info(),
+                                   include_detections=self.export_detections.isChecked())
 
     def _on_export(self) -> None:
         if self.recording:
@@ -877,7 +886,13 @@ class MissionPanel(QtCore.QObject):
             QtWidgets.QMessageBox.warning(self._parent_widget, "Export", f"Export impossible : {exc}")
             return
         names = ", ".join(f.name for f in folders)
-        self.export_label.setText(f"Paquet prêt : {names}. Dans Intelliris, « Importer des relevés », puis "
+        try:
+            manifest = json.loads((folders[0] / MANIFEST_NAME).read_text(encoding="utf-8"))
+            count = len(manifest.get("detections", []))
+        except (OSError, ValueError):
+            count = 0
+        extra = f" Il contient {count} détection(s) Wi-Fi, Bluetooth ou Sub-GHz (format v2)." if count else ""
+        self.export_label.setText(f"Paquet prêt : {names}.{extra} Dans Intelliris, « Importer des relevés », puis "
                                   "sélectionnez tous les fichiers de ce dossier.")
         self._open_path(folders[0])
 

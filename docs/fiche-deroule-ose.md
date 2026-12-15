@@ -157,8 +157,12 @@ Répétez les étapes 2 à 8 pour chaque zone.
 2. Dans Intelliris, la fiche de contrôle : « Importer des relevés », puis sélectionnez
    **ensemble** `manifeste.json` et **tous** les PNG et CSV du dossier exporté
    (Windows masque les extensions : un CSV peut avoir la même icône qu'un classeur).
-3. Import réussi : supprimez les fichiers d'origine s'ils ne sont pas sur une clé chiffrée.
-4. Le dossier de mission (avec les CSV bruts) reste sur la clé : il sert de référence au
+3. Avec la case « Inclure les détections Wi-Fi, Bluetooth et Sub-GHz » cochée (par
+   défaut), les appareils de l'inventaire et les télécommandes décodées par le Flipper
+   arrivent aussi dans la fiche, section « Détections », et dans son PDF. Un Intelliris
+   qui n'est pas à jour refuse ce paquet (« version 2 ») : décochez la case et exportez à nouveau.
+4. Import réussi : supprimez les fichiers d'origine s'ils ne sont pas sur une clé chiffrée.
+5. Le dossier de mission (avec les CSV bruts) reste sur la clé : il sert de référence au
    prochain contrôle chez ce client.
 
 ---
@@ -598,7 +602,9 @@ n'est pas du Wi-Fi.
 #### H. À la fin de la mission
 
 « Exporter le paquet pour Intelliris » : les appareils présents apparaissent dans le
-commentaire des signaux importés dans la fiche de contrôle. Le dossier `inventaire/` reste
+commentaire des signaux importés dans la fiche de contrôle, et chaque appareil vu (un par
+zone) dans la section « Détections » de la fiche et de son PDF, légitime s'il est dans la
+liste blanche. Le dossier `inventaire/` reste
 dans le dossier de mission, sur la clé chiffrée.
 
 ### 9.2 Flipper Zero (Sub-GHz et badges 125 kHz)
@@ -694,8 +700,9 @@ rien n'est enregistré.
 | `flipper-subghz.csv` | Date et heure ; Zone ; Fréquence (MHz) ; Protocole ; Détail | Liste des télécommandes et capteurs identifiés par pièce, pour la liste blanche et le rapport |
 | `flipper-rfid.csv` | Date et heure ; Zone ; Protocole et identifiant ; Détail | Inventaire des badges 125 kHz trouvés, pour le rapport |
 
-Ces fichiers ne sont **pas** dans le paquet exporté pour Intelliris : joignez-les à la main au
-dossier si vous en avez besoin dans le rapport. Au contrôle suivant chez le même client,
+Les télécommandes et capteurs de `flipper-subghz.csv` sont repris dans le paquet exporté pour
+Intelliris (un appareil par zone, fréquence, protocole et numéro de série). Le balayage et les
+badges n'y sont pas : joignez ces fichiers à la main au dossier si vous en avez besoin dans le rapport. Au contrôle suivant chez le même client,
 comparez le « Niveau max » de chaque fréquence et de chaque pièce avec la visite précédente.
 
 #### E. Si ça ne marche pas
@@ -972,7 +979,7 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
-| `paquet-intelliris_…` | racine | Manifeste, PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
+| `paquet-intelliris_…` | racine | Manifeste (relevés et détections), PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
 
 **Au contrôle suivant chez le même client.** Gardez le dossier de mission. Dans la nouvelle
 mission : « Reprendre la liste d'une autre mission… » pour la liste blanche, et
@@ -980,10 +987,11 @@ mission : « Reprendre la liste d'une autre mission… » pour la liste blanche,
 pièce pour voir en rouge ce qui est apparu depuis. Mêmes antenne, gains et plans de balayage
 que la fois précédente.
 
-**Dans Intelliris.** Le paquet ne contient que les relevés (PNG et CSV de crête) ; les
-appareils présents apparaissent dans le commentaire des signaux. `synthese-signaux.csv`,
-`inventaire-appareils.csv` et les fichiers du Flipper sont à joindre à la main au dossier si le
-rapport en a besoin.
+**Dans Intelliris.** Le paquet contient les relevés (PNG et CSV de crête) et les détections
+Wi-Fi, Bluetooth et Sub-GHz (appareils de l'inventaire, télécommandes du Flipper) ; les
+appareils présents apparaissent aussi dans le commentaire des signaux. `synthese-signaux.csv`,
+`inventaire-appareils.csv`, `flipper-balayage.csv` et `flipper-rfid.csv` sont à joindre à la
+main au dossier si le rapport en a besoin.
 
 ## 11. Récapitulatif des bandes (France)
 
