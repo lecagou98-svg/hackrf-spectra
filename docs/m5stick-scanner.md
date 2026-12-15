@@ -73,8 +73,8 @@ hackrf-spectra
 
 1. Dans hackrf-spectra, ouvrez ou créez une mission (panneau **Mission**).
 2. Choisissez la zone (par exemple « Bureau »).
-3. Section **Appareils Wi-Fi / Bluetooth** : cliquez **Scanner M5StickC en direct (Wi-Fi + BLE
-   passifs)…**.
+3. Menu **Matériel > Scanner M5StickC Plus en direct…** en haut de la fenêtre. (Le même bouton
+   se trouve tout en bas du panneau Mission, section **Appareils Wi-Fi / Bluetooth**.)
 4. Dans la fenêtre, choisissez le port USB du boîtier (bouton **Rechercher** si la liste est
    vide), vérifiez la zone, puis cliquez **Démarrer l'écoute**.
 5. Après une dizaine de secondes, la liste se remplit : type, MAC, fabricant ou nature de

@@ -39,8 +39,9 @@ pip install --force-reinstall --no-deps .
 hackrf-spectra
 ```
 
-2. Ouvrez ou créez une mission. Section **Appareils Wi-Fi / Bluetooth** :
-   **Coconut en direct (écoute passive)…**.
+2. Ouvrez ou créez une mission (panneau **Mission OSE** à droite), puis menu
+   **Matériel > WiFi Coconut en direct…** en haut de la fenêtre. (Le même bouton se trouve tout
+   en bas du panneau Mission, section **Appareils Wi-Fi / Bluetooth**.)
 3. **Programme** : **Parcourir…** et choisissez `C:\coconut\wifi_coconut.exe` (retenu pour la suite).
    Zone : « Salon ».
 4. **Démarrer l'écoute**. Après quelques secondes, la liste se remplit : « Wi-Fi (point d'accès)
