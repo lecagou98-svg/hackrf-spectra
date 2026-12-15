@@ -20,6 +20,7 @@ from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
 from .spectrum_view import SpectrumView
+from .stimulation_dialog import StimulationDialog
 from .sweep_panel import SweepPanel
 
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
@@ -306,6 +307,36 @@ class MainWindow(QtWidgets.QMainWindow):
         flipper.triggered.connect(self._show_flipper)
         iq = self.hardware_menu.addAction("Capture IQ du PortaPack (carte SD)…")
         iq.triggered.connect(self._choose_capture_source)
+        self._build_stimulation_menu()
+
+    def _build_stimulation_menu(self) -> None:
+        """Menu « Stimulation » : son pour les micros VOX, porteuse courte dans les bandes libres."""
+        self.stimulation: Optional[StimulationDialog] = None
+        self.stimulation_menu = self.menuBar().addMenu("Stimulation")
+        audio = self.stimulation_menu.addAction("Stimulation acoustique (micros VOX)…")
+        audio.triggered.connect(lambda: self.show_stimulation(0))
+        carrier = self.stimulation_menu.addAction("Porteuse de réveil HackRF (bandes libres)…")
+        carrier.triggered.connect(lambda: self.show_stimulation(1))
+
+    def show_stimulation(self, tab: int = 0) -> StimulationDialog:
+        if self.stimulation is None:
+            def mission_info():
+                m = self.mission.mission
+                return (m.folder if m is not None else None), self.mission.zone_box.currentText().strip()
+
+            def set_running(on: bool) -> bool:
+                if on != self.running:
+                    self.start_button.setChecked(on)
+                return self.running == on
+
+            self.stimulation = StimulationDialog(
+                self, mission_info=mission_info, is_running=lambda: self.running, set_running=set_running,
+                is_simulated=lambda: self.source_box.currentText() == SOURCE_SIMULATED,
+                settings=self._settings)
+        self.stimulation.tabs.setCurrentIndex(tab)
+        self.stimulation.show()
+        self.stimulation.raise_()
+        return self.stimulation
 
     def _open_hardware(self, kind: str) -> None:
         self.mission_dock.show()
@@ -859,6 +890,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_settings()
         self.mission.shutdown()
         self.flipper.shutdown()
+        if self.stimulation is not None:
+            self.stimulation.shutdown()
         self.sweep.shutdown()
         self.stop()
         super().closeEvent(event)
