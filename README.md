@@ -133,6 +133,12 @@ bien détecté.
 
 Un exécutable Windows autonome (DLL incluses) est prévu dans une étape suivante.
 
+## Relire une capture du PortaPack
+
+Les fichiers `BBD_xxxx.C16` / `.C8` (avec leur `.TXT`) enregistrés par l'appli Capture du
+PortaPack se rejouent en mode zoom : Source « Capture IQ (carte SD du PortaPack) ». Voir
+[docs/captures-portapack.md](docs/captures-portapack.md).
+
 ## Essai sans HackRF
 
 ```bash

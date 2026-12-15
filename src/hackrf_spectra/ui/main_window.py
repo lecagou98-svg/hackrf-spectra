@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 from typing import Callable, Optional
 
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
+from ..hw.capture_file import CaptureFileError, CaptureFileSource, open_capture
 from ..hw.audio import AudioFifo, AudioOutput, AudioUnavailable
 from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
 from ..hw.listener import Listener
@@ -22,6 +24,7 @@ from .sweep_panel import SweepPanel
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
 SOURCE_SIMULATED = "Simulé"
 SOURCE_HACKRF = "HackRF One"
+SOURCE_FILE = "Capture IQ (carte SD du PortaPack)"
 MODE_ZOOM = "Zoom (temps réel, 20 MHz max)"
 MODE_SWEEP = "Balayage large bande"
 REFRESH_MS = 33  # ~30 images/s
@@ -56,6 +59,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sweep_source: Optional[SweepSource] = None
         self._settings = settings or QtCore.QSettings("hackrf-spectra", "hackrf-spectra")
         self.source: Optional[Source] = None
+        self.capture_path: Optional[str] = None
         self.processor = SpectrumProcessor()
         self._frames = 0
         self._fps_t0 = time.monotonic()
@@ -111,8 +115,17 @@ class MainWindow(QtWidgets.QMainWindow):
         form = QtWidgets.QFormLayout(panel)
 
         self.source_box = QtWidgets.QComboBox()
-        self.source_box.addItems([SOURCE_HACKRF, SOURCE_SIMULATED])
+        self.source_box.addItems([SOURCE_HACKRF, SOURCE_FILE, SOURCE_SIMULATED])
         form.addRow("Source", self.source_box)
+        self.file_button = QtWidgets.QPushButton("Choisir la capture (.C16 / .C8)…")
+        self.file_button.setToolTip("Fichier enregistré par l'appli « Capture » du PortaPack, avec son .TXT "
+                                    "(fréquence et débit). Il est rejoué en boucle, en mode zoom.")
+        self.file_label = QtWidgets.QLabel()
+        self.file_label.setWordWrap(True)
+        form.addRow(self.file_button)
+        form.addRow(self.file_label)
+        self.file_button.clicked.connect(self._ask_capture_file)
+        self.source_box.currentIndexChanged.connect(self._on_source_kind)
         self.mode_box = QtWidgets.QComboBox()
         self.mode_box.addItems([MODE_ZOOM, MODE_SWEEP])
         self.mode_box.currentIndexChanged.connect(self._on_mode_changed)
@@ -318,7 +331,10 @@ class MainWindow(QtWidgets.QMainWindow):
     # -- réglages persistants --------------------------------------------------
     def _load_settings(self) -> None:
         s = self._settings
+        path = str(s.value("capture_path", "") or "")
+        self.capture_path = path if path and Path(path).exists() else None
         self.source_box.setCurrentText(s.value("source", SOURCE_HACKRF))
+        self._on_source_kind()
         self.freq_spin.setValue(float(s.value("center_mhz", 100.0)))
         idx = self.rate_box.findData(float(s.value("sample_rate", 10e6)))
         if idx >= 0:
@@ -342,6 +358,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def _save_settings(self) -> None:
         s = self._settings
         s.setValue("source", self.source_box.currentText())
+        s.setValue("capture_path", self.capture_path or "")
         s.setValue("center_mhz", self.freq_spin.value())
         s.setValue("sample_rate", self.rate_box.currentData())
         s.setValue("lna_db", self.lna_spin.value())
@@ -359,11 +376,65 @@ class MainWindow(QtWidgets.QMainWindow):
         s.sync()
 
     # -- source ----------------------------------------------------------------
-    @staticmethod
-    def _default_source_factory(kind: str) -> Source:
+    def _default_source_factory(self, kind: str) -> Source:
         if kind == SOURCE_SIMULATED:
             return SimulatedSource()
+        if kind == SOURCE_FILE:
+            return self._make_file_source()
         return HackRFSource()
+
+    # -- capture IQ du PortaPack --------------------------------------------------
+    @property
+    def file_mode(self) -> bool:
+        return self.source_box.currentText() == SOURCE_FILE
+
+    def set_capture_file(self, path: Optional[str]) -> str:
+        """Choisit la capture à rejouer ; renvoie sa description (ou lève CaptureFileError)."""
+        if not path:
+            self.capture_path = None
+            self._on_source_kind()
+            return ""
+        capture = open_capture(path)
+        self.capture_path = str(capture.path)
+        self._on_source_kind()
+        return capture.describe()
+
+    def _make_file_source(self) -> Source:
+        if not self.capture_path:
+            raise ValueError("Choisissez d'abord la capture à rejouer (bouton « Choisir la capture »).")
+        try:
+            return CaptureFileSource(open_capture(self.capture_path))
+        except (CaptureFileError, OSError) as exc:
+            raise ValueError(f"Capture illisible : {exc}") from exc
+
+    def _ask_capture_file(self) -> None:
+        start = str(Path(self.capture_path).parent) if self.capture_path else str(Path.home())
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Capture IQ du PortaPack", start, "Captures PortaPack (*.C16 *.c16 *.C8 *.c8 *.TXT *.txt)")
+        if not path:
+            return
+        try:
+            self.set_capture_file(path)
+        except CaptureFileError as exc:
+            QtWidgets.QMessageBox.warning(self, "Capture", str(exc))
+            return
+        self.source_box.setCurrentText(SOURCE_FILE)
+
+    def _on_source_kind(self) -> None:
+        file_mode = self.file_mode
+        self.file_button.setVisible(file_mode)
+        self.file_label.setVisible(file_mode)
+        if not file_mode:
+            return
+        if self.capture_path:
+            try:
+                text = open_capture(self.capture_path).describe()
+            except CaptureFileError as exc:
+                text = f"Capture illisible : {exc}"
+            self.file_label.setText(text + "\nRejouée en boucle, en mode zoom. Gains et fréquence sont ceux "
+                                    "de l'enregistrement.")
+        else:
+            self.file_label.setText("Aucune capture choisie.")
 
     @staticmethod
     def _default_sweep_factory(kind: str) -> SweepSource:
@@ -391,6 +462,10 @@ class MainWindow(QtWidgets.QMainWindow):
     def start(self) -> bool:
         info = None
         kind = self.source_box.currentText()
+        if kind == SOURCE_FILE and self.sweep_mode:
+            QtWidgets.QMessageBox.information(self, "Capture", "Une capture se rejoue en mode zoom : "
+                                              "choisissez « " + MODE_ZOOM + " ».")
+            return False
         try:
             if self.sweep_mode:
                 plan = self.sweep.plan()  # ValueError si la plage est invalide
@@ -400,6 +475,8 @@ class MainWindow(QtWidgets.QMainWindow):
             else:
                 src = self.source = self._source_factory(kind)
                 src.apply(self.tuner_settings())
+                if isinstance(src, CaptureFileSource):
+                    self._show_file_tuning(src)
             # Infos lues avant le flux : pas de requête de contrôle pendant la réception.
             try:
                 info = src.device_info()
@@ -424,6 +501,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 text += f"\nlibhackrf : {info.library}"
             self.device_label.setText(text)
         self.source_box.setEnabled(False)
+        self.file_button.setEnabled(False)
         self.processor.reset()
         self._frames, self._fps_t0 = 0, time.monotonic()
         self.timer.start()
@@ -433,6 +511,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timer.stop()
         self._close_source()
         self.source_box.setEnabled(True)
+        self.file_button.setEnabled(True)
+        self.freq_spin.setEnabled(True)
+        self.rate_box.setEnabled(True)
         self.device_label.setText("Aucun appareil")
         self.rate_status.setText("Réception arrêtée")
 
@@ -553,11 +634,24 @@ class MainWindow(QtWidgets.QMainWindow):
         if not self.sweep_mode:
             self.listen.set_frequency(hz)
 
+    def _show_file_tuning(self, src: CaptureFileSource) -> None:
+        """Fréquence du fichier affichée, réglages de réception figés pendant la relecture."""
+        self.freq_spin.blockSignals(True)
+        self.freq_spin.setValue(src.capture.center_hz / 1e6)
+        self.freq_spin.blockSignals(False)
+        self.freq_spin.setEnabled(False)
+        self.rate_box.setEnabled(False)
+        rbw = src.capture.sample_rate / int(self.fft_box.currentData())
+        self.resolution_label.setText(f"{rbw / 1e3:.2f} kHz par case".replace(".", ","))
+
     def _listen_problem(self) -> str:
         """Texte d'alerte si le canal écouté est mal placé dans la fenêtre reçue."""
         ls = self.listen.settings()
-        rate = float(self.rate_box.currentData())
-        offset = ls.listen_hz - self.freq_spin.value() * 1e6
+        if isinstance(self.source, CaptureFileSource):
+            rate, center = self.source.settings.sample_rate, self.source.settings.center_hz
+        else:
+            rate, center = float(self.rate_box.currentData()), self.freq_spin.value() * 1e6
+        offset = ls.listen_hz - center
         if abs(offset) + ls.bandwidth_hz / 2 > 0.4 * rate:
             return "Fréquence d'écoute hors de la fenêtre reçue : niveau et son coupés."
         if abs(offset) < ls.bandwidth_hz / 2 + DC_GUARD_HZ:
@@ -567,7 +661,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def _recenter_for_listening(self) -> None:
         """Si l'écoute sort de la fenêtre ou tombe sur le DC, déplacer le centre."""
-        if self._listen_problem():
+        if self._listen_problem() and not isinstance(self.source, CaptureFileSource):
             self.freq_spin.setValue((self.listen.settings().listen_hz - LISTEN_OFFSET_HZ) / 1e6)
 
     def _on_listen_changed(self) -> None:
@@ -677,7 +771,12 @@ class MainWindow(QtWidgets.QMainWindow):
         self.sat_status.setText("SATURATION : baissez les gains" if sat > SATURATION_THRESHOLD else "")
         self._refresh_listen()
 
-        self._count_frame(lambda: f"{self.source.samples_per_second / 1e6:.2f} Méch./s reçus")
+        if isinstance(self.source, CaptureFileSource):
+            src = self.source
+            self._count_frame(lambda: f"Relecture {src.position_s:.1f} s / {src.capture.duration_s:.1f} s"
+                              .replace(".", ","))
+        else:
+            self._count_frame(lambda: f"{self.source.samples_per_second / 1e6:.2f} Méch./s reçus")
 
     def _count_frame(self, describe: Callable[[], str]) -> None:
         self._frames += 1
