@@ -278,3 +278,4 @@ def test_devices_seen_during_survey(win, tmp_path):
     manifest = json.loads((folders[0] / "manifeste.json").read_text(encoding="utf-8"))
     assert validate_manifest(manifest) == []
     assert survey is not None and (m.folder / "inventaire-appareils.csv").exists()
+    assert p.dev_m5stick.isEnabled()

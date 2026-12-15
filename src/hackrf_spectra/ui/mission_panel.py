@@ -156,8 +156,12 @@ class MissionPanel(QtCore.QObject):
         self.dev_pineapple = QtWidgets.QPushButton("Pineapple en direct (scan Recon)…")
         self.dev_pineapple.setToolTip("Lance un scan Recon sur le WiFi Pineapple Mark VII branché en USB-C "
                                       "et importe ses résultats pour la zone choisie.")
+        self.dev_m5stick = QtWidgets.QPushButton("Scanner M5StickC en direct (Wi-Fi + BLE passifs)…")
+        self.dev_m5stick.setToolTip("Lit le M5StickC Plus programmé avec le firmware m5stick-scanner et importe "
+                                    "ses résultats à l'arrêt.")
         form.addRow(self.dev_import)
         form.addRow(self.dev_pineapple)
+        form.addRow(self.dev_m5stick)
         self.window_spin = QtWidgets.QDoubleSpinBox()
         self.window_spin.setRange(0.5, 30)
         self.window_spin.setSingleStep(0.5)
@@ -216,6 +220,7 @@ class MissionPanel(QtCore.QObject):
         self.export_button.clicked.connect(self._on_export)
         self.dev_import.clicked.connect(self._ask_import_devices)
         self.dev_pineapple.clicked.connect(self._open_pineapple)
+        self.dev_m5stick.clicked.connect(self._open_m5stick)
         self.window_spin.valueChanged.connect(self._on_window)
         self.survey_list.currentItemChanged.connect(lambda *_: self._refresh_devices())
         self.dev_wl_add.clicked.connect(self._ask_device_whitelist_selected)
@@ -249,7 +254,7 @@ class MissionPanel(QtCore.QObject):
         m = self.mission
         has = m is not None
         for w in (self.folder_button, self.wl_add, self.wl_remove, self.wl_import, self.use_as_ref,
-                  self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.dev_pineapple, self.window_spin,
+                  self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.dev_pineapple, self.dev_m5stick, self.window_spin,
                   self.dev_wl_add, self.dev_wl_manual, self.dev_wl_remove, self.dev_open_csv):
             w.setEnabled(has)
         if not has:
@@ -761,6 +766,17 @@ class MissionPanel(QtCore.QObject):
         if self.mission is None:
             return
         self.pineapple_dialog().exec()
+
+    def m5stick_dialog(self, **kwargs):
+        from .m5stick_dialog import M5StickDialog
+
+        return M5StickDialog(self._parent_widget, self.mission.zones, self.zone_box.currentText(),
+                             self.mission.inventory.folder, self.import_devices, settings=self._settings, **kwargs)
+
+    def _open_m5stick(self) -> None:
+        if self.mission is None:
+            return
+        self.m5stick_dialog().exec()
 
     def _ask_import_devices(self) -> None:
         if self.mission is None:
