@@ -279,3 +279,8 @@ def test_devices_seen_during_survey(win, tmp_path):
     assert validate_manifest(manifest) == []
     assert survey is not None and (m.folder / "inventaire-appareils.csv").exists()
     assert p.dev_m5stick.isEnabled()
+
+
+def test_view_menu_lists_both_panels(win):
+    texts = [a.text() for a in win.view_menu.actions()]
+    assert texts == ["Panneau Mission OSE", "Panneau Flipper Zero"]
