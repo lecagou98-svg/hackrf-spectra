@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 4, décembre 2026, pour HackRF Spectra v0.8.5 (HackRF One / PortaPack H4M en mode HackRF).
+Version 5, décembre 2026, pour HackRF Spectra v0.9.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne.
 
 Cette fiche dit **quoi faire, dans quel ordre, sur quelles fréquences et avec quels réglages**.
@@ -449,7 +449,7 @@ de la réception.
 | Appareil | Ce qu'il apporte | Émet-il pendant l'usage ? | Quand l'utiliser | Essayé sur le vrai matériel |
 | --- | --- | --- | --- | --- |
 | WiFi Pineapple Mark VII (9.1) | Réseaux et appareils Wi-Fi 2,4 et 5 GHz | **Oui** (son Wi-Fi d'administration) | Juste **après** le relevé HackRF | **Oui** |
-| Flipper Zero (9.2) | Niveau et décodage Sub-GHz (300–348, 387–464, 779–928 MHz) | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (15/12/2026, v0.8.5) |
+| Flipper Zero (9.2) | Niveau, décodage et balayage Sub-GHz (300–348, 387–464, 779–928 MHz) ; badges 125 kHz | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (Sub-GHz, v0.8.5 et v0.9.0) ; badges à confirmer |
 | WiFi Coconut (9.3) | Appareils Wi-Fi 2,4 GHz, 14 canaux à la fois | Non (écoute passive) | **Pendant** le relevé | Pas encore |
 | M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | Pas encore |
 | Téléphone avec WiGLE (9.5) | Wi-Fi et Bluetooth vus par le téléphone | **Oui** (le téléphone émet) | Juste **après** le relevé HackRF | Pas encore |
@@ -577,33 +577,61 @@ Si le scan en direct ne marche pas :
 Le PC peut rester en mode avion pendant tout ce temps : la liaison USB avec le Pineapple
 n'est pas du Wi-Fi.
 
-#### F. À la fin de la mission
+#### F. Interpréter les résultats
+
+- **Nom de réseau (SSID) connu** (box du client, imprimante) : appareil légitime, liste blanche.
+- **Réseau sans nom, ou nom inconnu du client**, surtout s'il est fort (−30 à −50 dBm) dans
+  une seule pièce : point d'accès proche à expliquer (caméra Wi-Fi, objet connecté).
+- **Client associé à la box du client avec un fabricant inattendu** (fabricant de modules pour
+  objets connectés, de caméras) : objet connecté non déclaré, à retrouver.
+- **« MAC privée »** : téléphone ou ordinateur récent ; retenez plutôt le nom.
+- **Le canal** permet de relier l'appareil au signal rouge du HackRF (canal 1 = 2412 MHz,
+  6 = 2437, 11 = 2462 ; en 5 GHz, canal 36 = 5180 MHz, etc.).
+
+#### G. Les fichiers
+
+- `inventaire/pineapple-recon_….json` : copie du scan, avec son empreinte SHA-256 (preuve).
+- `inventaire-appareils.csv` (racine du dossier de mission) : **un appareil par ligne**, tous
+  outils confondus (voir section 10). C'est le fichier à ouvrir dans le tableur pour le rapport
+  et pour préparer la liste blanche du contrôle suivant.
+
+#### H. À la fin de la mission
 
 « Exporter le paquet pour Intelliris » : les appareils présents apparaissent dans le
 commentaire des signaux importés dans la fiche de contrôle. Le dossier `inventaire/` reste
 dans le dossier de mission, sur la clé chiffrée.
 
-### 9.2 Flipper Zero (Sub-GHz : niveau et décodage)
+### 9.2 Flipper Zero (Sub-GHz et badges 125 kHz)
 
 **À quoi il sert en mission.** Un second récepteur pour les bandes 433 et 868 MHz
-(télécommandes, alarmes, capteurs, micros ISM bon marché) :
+(télécommandes, alarmes, capteurs, micros ISM bon marché), et un lecteur de badges 125 kHz.
+Quatre modes :
 
-- **Niveau (RSSI)** : le niveau reçu sur une fréquence, 4 fois par seconde, avec une courbe
-  sur 60 s. On se déplace dans la pièce avec le Flipper pendant que le HackRF reste en place :
-  c'est la localisation par approche (fiche T8) pour un signal rouge Sub-GHz.
-- **Décodage** : il donne le protocole et l'identifiant des télécommandes, sonnettes et
-  capteurs connus (par exemple « Nice FloR-S 52bit »). Un signal rouge à 433,92 MHz qui se
-  décode en télécommande de portail du client est expliqué ; une émission continue qui ne se
-  décode pas reste suspecte.
+- **Niveau (RSSI)** : le niveau sur une fréquence, 4 fois par seconde, avec une courbe sur
+  60 s. On se déplace avec le Flipper pendant que le HackRF reste en place : localisation par
+  approche (fiche T8) d'un signal rouge Sub-GHz.
+- **Décodage télécommandes / capteurs** : le protocole et l'identifiant des télécommandes,
+  sonnettes et capteurs connus (par exemple « Nice FloR-S 52bit »).
+- **Balayage Sub-GHz (plusieurs fréquences)** : environ 1 s sur chacune de 11 fréquences, en
+  boucle : 315 ; 390 ; 418 ; 433,075 ; 433,92 ; 434,775 ; 446,1 (PMR446) ; 868,35 ; 868,95 ;
+  869,85 ; 915 MHz. Il repère un émetteur qui ne transmet que par moments.
+- **Lecture badge RFID 125 kHz** : type (EM4100, HID Prox, Indala…) et identifiant d'un badge
+  ou d'une étiquette trouvés sur place.
 
 **Ce qu'il ne fait pas.** Il ne reçoit que 300–348, 387–464 et 779–928 MHz : ni la 4G, ni le
-Wi-Fi, ni le Bluetooth, ni la VHF 138–174 MHz. 315 et 915 MHz ne sont pas utilisées en France.
-Le logiciel ne lui envoie que deux commandes de réception ; toute autre est refusée.
+Wi-Fi, ni le Bluetooth, ni la VHF 138–174 MHz. 315, 390, 418 et 915 MHz ne sont pas des
+fréquences d'usage courant en France : elles servent à repérer un appareil importé. Il ne lit
+pas les badges NFC 13,56 MHz (cartes bancaires, Navigo, la plupart des badges récents) :
+utilisez l'appli NFC du Flipper lui-même. Le logiciel ne lui envoie que des commandes de
+réception et de lecture ; toute autre (émission, écriture ou émulation de badge) est refusée.
+
+**Essayé sur le vrai matériel** : niveau et décodage (v0.8.5), balayage (v0.9.0). La lecture
+de badges est à confirmer.
 
 #### A. Préparer le Flipper (une fois)
 
-1. Sur le Flipper : **Settings > System > Debug : ON** (nécessaire pour le niveau ; le
-   décodage marche sans).
+1. Sur le Flipper : **Settings > System > Debug : ON** (nécessaire pour le niveau et le
+   balayage ; le décodage et les badges marchent sans).
 2. Sur le Flipper : **Settings > Bluetooth : OFF** pendant les missions. Sinon il s'annonce en
    Bluetooth et apparaît à 2,4 GHz.
 3. Sur le PC : `pip install pyserial` (voir plus haut).
@@ -613,19 +641,64 @@ Le logiciel ne lui envoie que deux commandes de réception ; toute autre est ref
 1. Branchez le Flipper en USB avec un câble de données, écran d'accueil affiché.
    **Fermez qFlipper** et **n'ouvrez pas l'appli Sub-GHz** du Flipper.
 2. Menu **Matériel > Flipper Zero (panneau Sub-GHz)**. Cliquez sur **Rechercher** : le port
-   du Flipper apparaît (par exemple « COM5 »).
-3. « Mode » :
-    - « Niveau (RSSI) » pour mesurer et localiser ;
-    - « Décodage télécommandes / capteurs » pour identifier.
-4. « Fréquence (MHz) » : 433,920 (ou 868,350, ou la fréquence du signal rouge vu au HackRF,
-   à taper avec une virgule).
-5. **Démarrer la réception**. En mode Niveau, le niveau s'affiche en dBm et monte quand on
-   s'approche de l'émetteur. En mode Décodage, une ligne apparaît à chaque trame reconnue.
-6. **Arrêter** avant de changer de mode ou de fréquence.
-7. Si une mission est ouverte, chaque décodage est noté dans `flipper-subghz.csv` du dossier
-   de mission, avec la zone et l'heure.
+   du Flipper apparaît (par exemple « COM5 »). Ouvrez la mission avant : les résultats sont
+   alors enregistrés avec la zone.
+3. **Balayage d'abord** : « Mode » = « Balayage Sub-GHz (plusieurs fréquences) »,
+   **Démarrer la réception**. Laissez tourner pendant tout le relevé HackRF de la pièce
+   (au moins 2 minutes). Le tableau donne, pour chaque fréquence, le « Dernier max (dBm) »,
+   le « Max depuis le début (dBm) » et l'« Heure du max ». **Arrêter**.
+4. **Pour identifier** un signal : « Mode » = « Décodage télécommandes / capteurs »,
+   « Fréquence (MHz) » = celle du signal (433,920 par exemple, avec une virgule),
+   **Démarrer la réception**. Une ligne apparaît à chaque trame reconnue. **Arrêter**.
+5. **Pour localiser** : « Mode » = « Niveau (RSSI) », même fréquence, **Démarrer la
+   réception**, puis déplacez-vous avec le Flipper : le niveau monte en approchant.
+   **Arrêter**.
+6. **Badges trouvés sur place** : « Mode » = « Lecture badge RFID 125 kHz », **Démarrer la
+   réception**, posez le badge contre le **dos** du Flipper. Le type et l'identifiant
+   s'affichent en une ou deux secondes ; la lecture reprend seule pour le badge suivant.
+   **Arrêter**. (Le Flipper alimente le badge par un champ de quelques centimètres, comme
+   tout lecteur ; il n'écrit rien dessus.)
+7. Arrêtez toujours avant de changer de mode ou de fréquence.
 
-#### C. Si ça ne marche pas
+#### C. Interpréter les résultats
+
+- **Niveau de fond.** Sans émission, le Flipper mesure environ **−85 dBm à 433 et 446 MHz**
+  et **−103 dBm à 868 et 915 MHz** (mesuré chez Frederic). Une émission réelle se voit
+  nettement au-dessus : une télécommande pressée près du Flipper monte à **−55 dBm**.
+- **Balayage.** Comparez le « Max depuis le début » au fond de la même fréquence. Quelques
+  dB de plus : bruit, sans valeur. **20 dB ou plus au-dessus du fond** sans que personne n'ait
+  appuyé sur une télécommande : quelque chose a émis. Notez l'« Heure du max », passez en
+  Décodage sur cette fréquence pour l'identifier, puis en Niveau pour le localiser.
+- **Décodage.** Un protocole reconnu (télécommande de portail, sonnette, sonde météo, capteur
+  d'alarme) explique le signal : demandez au client si l'appareil est à lui, puis liste
+  blanche. Le même identifiant qui revient à intervalles réguliers est un capteur (météo,
+  alarme), chez le client ou chez un voisin. Une émission **continue** (niveau élevé et stable
+  en mode Niveau) qui **ne se décode pas** reste suspecte (micro ISM) : localisez-la.
+- **Niveau.** Comme pour le HackRF, environ **6 dB de plus à chaque division par deux de la
+  distance**. Les niveaux du Flipper ne se comparent pas à ceux du HackRF (autre récepteur,
+  autre antenne).
+- **Badges.** Ce mode sert à l'inventaire : un badge ou une étiquette 125 kHz trouvé dans une
+  pièce est noté avec son type et son identifiant. Un badge EM4100 ou HID Prox utilisé pour
+  les accès du client se copie facilement : c'est une recommandation à faire dans le rapport.
+
+#### D. Les fichiers
+
+Tous dans le **dossier de la mission** (à la racine, à côté de `mission.json`), au format
+tableur (séparateur « ; ») : ils s'ouvrent par double-clic dans Excel ou OpenOffice. Une ligne
+est ajoutée à chaque résultat ; le fichier est créé au premier résultat. Sans mission ouverte,
+rien n'est enregistré.
+
+| Fichier | Colonnes | À quoi il sert |
+| --- | --- | --- |
+| `flipper-balayage.csv` | Date et heure ; Zone ; Fréquence (MHz) ; Niveau max (dBm) ; Niveau moyen (dBm) ; Mesures | Filtrer par zone et par fréquence pour retrouver le moment d'une émission ; garder le fond de chaque pièce pour le contrôle suivant ; annexe du rapport |
+| `flipper-subghz.csv` | Date et heure ; Zone ; Fréquence (MHz) ; Protocole ; Détail | Liste des télécommandes et capteurs identifiés par pièce, pour la liste blanche et le rapport |
+| `flipper-rfid.csv` | Date et heure ; Zone ; Protocole et identifiant ; Détail | Inventaire des badges 125 kHz trouvés, pour le rapport |
+
+Ces fichiers ne sont **pas** dans le paquet exporté pour Intelliris : joignez-les à la main au
+dossier si vous en avez besoin dans le rapport. Au contrôle suivant chez le même client,
+comparez le « Niveau max » de chaque fréquence et de chaque pièce avec la visite précédente.
+
+#### E. Si ça ne marche pas
 
 | Message | Que faire |
 | --- | --- |
@@ -670,6 +743,14 @@ HackRF. Il ne voit pas le 5 GHz (utilisez le Pineapple).
 
 « wifi_coconut s'est arrêté » suivi d'un message : en général, le pilote WinUSB n'est pas
 installé (partie A, point 1).
+
+#### D. Interpréter et fichiers
+
+Même lecture que le Pineapple (9.1, partie F). Le Coconut voit aussi beaucoup de **clients**
+qui cherchent un réseau (téléphones de passage, souvent en « MAC privée ») : seul un appareil
+**fort et présent à chaque relevé** de la pièce mérite d'être recherché. La capture
+`inventaire/coconut_….pcap` (et son journal `.log`) s'ouvre dans Wireshark si besoin ; les
+appareils vont dans `inventaire-appareils.csv` (section 10).
 
 ### 9.4 M5StickC Plus (scanner Wi-Fi 2,4 GHz et BLE passif)
 
@@ -716,6 +797,18 @@ fonctions d'attaque).
 | Aucun port dans la liste | Pilote FTDI absent, câble de charge seule, ou pyserial non installé |
 | Aucun appareil après 15 s | Firmware non installé, ou mauvais port |
 
+#### D. Interpréter et fichiers
+
+- **Adresse BLE publique** : le fabricant est connu d'après l'adresse. **Adresse aléatoire** :
+  pas de fabricant d'après l'adresse, mais la colonne « Fabricant (annonce Bluetooth) » de
+  l'inventaire peut le donner.
+- Un appareil BLE d'un **fabricant de traceurs** (Apple, Samsung, Tile…) qui n'appartient à
+  aucune personne présente, et qui reste là d'un relevé à l'autre, est un **traceur possible** :
+  localisez-le au niveau (plus le dBm est proche de 0, plus il est près).
+- Points d'accès Wi-Fi : même lecture que le Pineapple (9.1, partie F).
+- Fichiers : `inventaire/m5stick_….jsonl` (journal brut, ré-importable dans une autre mission
+  par « Importer un fichier… ») et `inventaire-appareils.csv` (section 10).
+
 ### 9.5 Téléphone avec l'appli WiGLE (Wi-Fi et Bluetooth)
 
 **À quoi il sert en mission.** Le téléphone enregistre les réseaux Wi-Fi et les appareils
@@ -736,6 +829,11 @@ si une adresse BLE est publique ou aléatoire. Les antennes-relais du fichier so
    en temps universel, le logiciel en tient compte), **OK**.
 5. Réglez « Présent si vu » pour couvrir le délai, puis cliquez sur le relevé : les appareils
    présents s'affichent. Liste blanche comme en 9.1.
+
+**Interpréter et fichiers.** Même lecture que le M5StickC pour le Bluetooth (9.4, partie D) et
+que le Pineapple pour le Wi-Fi (9.1, partie F). Les lignes « antennes-relais » du fichier sont
+les antennes de l'opérateur : le logiciel les écarte. Le CSV importé est copié dans
+`inventaire/`, les appareils vont dans `inventaire-appareils.csv` (section 10).
 
 ### 9.6 PortaPack seul : capture IQ relue au bureau
 
@@ -765,7 +863,48 @@ signal suffisent.
 4. « Mode » = « Zoom (temps réel, 20 MHz max) », **Démarrer**. En bas : « Relecture … s / … s » ;
    la lecture recommence au début à la fin. Le mode balayage ne s'applique pas à une capture.
 
-## 10. Récapitulatif des bandes (France)
+#### C. Interpréter et fichiers
+
+- **Raie fine et stable** : porteuse continue (micro analogique FM, émetteur permanent).
+  **Bloc large** de 10 à 20 MHz : vidéo analogique ou Wi-Fi. **Traits courts et répétés** sur
+  le waterfall : salves (télécommande, capteur, téléphone, balise).
+- Le niveau se mesure comme en direct (clic sur le signal) ; il ne se compare qu'à une autre
+  capture faite avec les mêmes réglages du PortaPack.
+- Le logiciel ne crée aucun fichier pour une capture. Copiez vous-même le `.C16` et le `.TXT`
+  dans le dossier de la mission (par exemple un sous-dossier `captures`) et notez la pièce et
+  l'heure : c'est la trace du signal pour le rapport.
+
+## 10. Les fichiers de la mission : où ils sont, à quoi ils servent
+
+Tout est dans le **dossier de la mission**, choisi à sa création (sur la clé chiffrée). Pour
+l'ouvrir : bouton « Ouvrir le dossier » du panneau Mission. Les fichiers marqués « tableur »
+utilisent le séparateur « ; » et s'ouvrent par double-clic dans Excel ou OpenOffice. Ne
+modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-256 sert de preuve.
+
+| Fichier | Où | Contenu | À quoi il sert |
+| --- | --- | --- | --- |
+| `mission.json` | racine | Fiche, zones, liste blanche, liste des relevés | Rouvrir la mission (« Ouvrir une mission… ») ; ne pas modifier à la main |
+| `…_REF_hhmmss.png` (et `_CTRL_`, `_FINAL_`, `_LOC_`) | `releves/` | Image du relevé : crête, référence en vert, signaux classés | Illustration du rapport ; importée dans Intelliris |
+| `…_REF_hhmmss.csv` | `releves/` | Crête du relevé, format `hackrf_sweep` (séparateur virgule, une ligne par tranche de 5 MHz) | **Comparaison** : référence du contrôle suivant (« Autre référence (hors site, mission précédente)… » ou « Afficher une référence… ») ; importé dans Intelliris. Pas fait pour le tableur |
+| `…_brut.csv` | `releves/` | Tous les balayages du relevé | Archive pour une analyse fine ; non exporté |
+| `synthese-signaux.csv` | racine | Tableur : Zone ; Type ; Début ; Fin ; Fréquence (MHz) ; Niveau (dB) ; Statut ; Commentaire ; Antenne ; Réglages ; Image ; Données ; Appareils Wi-Fi / Bluetooth présents | **Rapport** : trier par Statut (SUSPECT d'abord), filtrer par Zone ; tableau des signaux par pièce |
+| `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
+| fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
+| `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
+| `paquet-intelliris_…` | racine | Manifeste, PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
+
+**Au contrôle suivant chez le même client.** Gardez le dossier de mission. Dans la nouvelle
+mission : « Reprendre la liste d'une autre mission… » pour la liste blanche, et
+« Autre référence (hors site, mission précédente)… » avec le CSV de l'empreinte de la même
+pièce pour voir en rouge ce qui est apparu depuis. Mêmes antenne, gains et plans de balayage
+que la fois précédente.
+
+**Dans Intelliris.** Le paquet ne contient que les relevés (PNG et CSV de crête) ; les
+appareils présents apparaissent dans le commentaire des signaux. `synthese-signaux.csv`,
+`inventaire-appareils.csv` et les fichiers du Flipper sont à joindre à la main au dossier si le
+rapport en a besoin.
+
+## 11. Récapitulatif des bandes (France)
 
 | Cible | Plage (MHz) | Case | Plan |
 | --- | --- | --- | --- |
