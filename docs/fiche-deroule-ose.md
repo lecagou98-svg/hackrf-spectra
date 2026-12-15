@@ -449,7 +449,7 @@ de la réception.
 | Appareil | Ce qu'il apporte | Émet-il pendant l'usage ? | Quand l'utiliser | Essayé sur le vrai matériel |
 | --- | --- | --- | --- | --- |
 | WiFi Pineapple Mark VII (9.1) | Réseaux et appareils Wi-Fi 2,4 et 5 GHz | **Oui** (son Wi-Fi d'administration) | Juste **après** le relevé HackRF | **Oui** |
-| Flipper Zero (9.2) | Niveau, décodage et balayage Sub-GHz (300–348, 387–464, 779–928 MHz) ; badges 125 kHz | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (Sub-GHz, v0.8.5 et v0.9.0) ; badges à confirmer |
+| Flipper Zero (9.2) | Niveau, décodage et balayage Sub-GHz (300–348, 387–464, 779–928 MHz) ; badges 125 kHz | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (Sub-GHz, v0.8.5 et v0.9.0) ; badges à confirmer (non essayé, faute de badge 125 kHz) |
 | WiFi Coconut (9.3) | Appareils Wi-Fi 2,4 GHz, 14 canaux à la fois | Non (écoute passive) | **Pendant** le relevé | Pas encore |
 | M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | Pas encore |
 | Téléphone avec WiGLE (9.5) | Wi-Fi et Bluetooth vus par le téléphone | **Oui** (le téléphone émet) | Juste **après** le relevé HackRF | Pas encore |
@@ -626,7 +626,7 @@ utilisez l'appli NFC du Flipper lui-même. Le logiciel ne lui envoie que des com
 réception et de lecture ; toute autre (émission, écriture ou émulation de badge) est refusée.
 
 **Essayé sur le vrai matériel** : niveau et décodage (v0.8.5), balayage (v0.9.0). La lecture
-de badges est à confirmer.
+de badges est à confirmer : non essayée, faute de badge 125 kHz.
 
 #### A. Préparer le Flipper (une fois)
 
