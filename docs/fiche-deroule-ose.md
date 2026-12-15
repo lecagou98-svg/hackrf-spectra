@@ -451,7 +451,7 @@ de la réception.
 | WiFi Pineapple Mark VII (9.1) | Réseaux et appareils Wi-Fi 2,4 et 5 GHz | **Oui** (son Wi-Fi d'administration) | Juste **après** le relevé HackRF | **Oui** |
 | Flipper Zero (9.2) | Niveau, décodage et balayage Sub-GHz (300–348, 387–464, 779–928 MHz) ; badges 125 kHz | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (Sub-GHz, v0.8.5 et v0.9.0) ; badges à confirmer (non essayé, faute de badge 125 kHz) |
 | WiFi Coconut (9.3) | Appareils Wi-Fi 2,4 GHz, 14 canaux à la fois | Non (écoute passive) | **Pendant** le relevé | Pas encore |
-| M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | Pas encore |
+| M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | En cours de diagnostic |
 | Téléphone avec WiGLE (9.5) | Wi-Fi et Bluetooth vus par le téléphone | **Oui** (le téléphone émet) | Juste **après** le relevé HackRF | Pas encore |
 | PortaPack seul, appli Capture (9.6) | Enregistrement d'un signal sur la carte SD, relu au bureau | Non | Sur le terrain sans PC, puis au bureau | Pas encore |
 
@@ -762,23 +762,87 @@ est publique ou aléatoire. Avec le firmware fourni, il n'émet rien : il peut t
 Bluetooth « classique », ni la 4G. N'utilisez pas Marauder pour cet usage (il contient des
 fonctions d'attaque).
 
-**Pas encore essayé sur le vrai matériel.**
+**Essai sur le vrai matériel : en cours de diagnostic.** Au premier essai, le moniteur série
+affichait des carrés illisibles et hackrf-spectra ne recevait rien. Suivez le test minimal
+« bonjour » (partie B) avant le firmware complet.
 
-#### A. Installer le firmware (une fois)
+#### A. Installer Arduino IDE et le paquet ESP32 (une fois)
 
-1. Installez **Arduino IDE 2** (arduino.cc).
-2. **File > Preferences**, « Additional boards manager URLs » :
-   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`, **OK**.
-3. **Tools > Board > Boards Manager** : « esp32 by Espressif Systems », version **3.3.x**
-   (pas 4.x), **Install**.
-4. **File > Open** : `C:\hackrf-spectra\firmware\m5stick-scanner\m5stick-scanner.ino`.
-5. **Tools > Board > esp32 > M5StickCPlus**, puis **Tools > Port** : le port COM du boîtier
-   (sans port : pilote FTDI de la page « M5StickC Plus » de docs.m5stack.com).
-6. **Upload**, attendez « Done uploading ».
-7. Vérification : **Tools > Serial Monitor**, 115200 : des lignes `{"type":"wifi",…}` et
-   `{"type":"ble",…}` défilent. **Fermez le moniteur série** puis Arduino IDE.
+1. **Arduino IDE 2** : sur arduino.cc, rubrique Software, téléchargez la version Windows et
+   installez-la (accepter l'installation des pilotes USB proposée par l'installateur).
+2. Ouvrez Arduino IDE, menu **File > Preferences** (Fichier > Préférences). Dans
+   « Additional boards manager URLs », collez exactement :
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
+   puis **OK**.
+3. Menu **Tools > Board > Boards Manager** (Outils > Carte > Gestionnaire de cartes). Tapez
+   **esp32** dans la recherche. Sur la ligne **esp32 by Espressif Systems**, choisissez dans la
+   liste des versions **3.3.13** (une 3.3.x), puis **Install**. Attendez la fin (plusieurs
+   minutes).
+4. **Surtout pas la version 4.x** : le firmware ne se compile pas avec (la partie Bluetooth a
+   changé). Arduino IDE proposera ensuite des mises à jour (« Updates are available for some
+   of your boards », ou un bouton **Update** dans le gestionnaire de cartes) : **refusez-les**.
+5. Si la 4.0.0 a été installée par erreur : **Tools > Board > Boards Manager**, ligne
+   **esp32 by Espressif Systems**, choisissez **3.3.13** dans la liste des versions, puis
+   **Install** : la 3.3.13 remplace la 4.0.0.
+6. Refusez aussi la **mise à jour d'Arduino IDE** lui-même pendant un essai : faites-la plus
+   tard, une fois l'essai terminé.
 
-#### B. Sur place
+#### B. Brancher le boîtier et faire le test « bonjour »
+
+1. Le port **USB-C** du M5StickC Plus est sur un **petit côté** du boîtier. Utilisez un câble
+   USB-C **de données** (un câble de charge seule ne crée aucun port).
+2. Allumez le boîtier (bouton du côté gauche, appui de 2 secondes).
+3. Sur le PC, ouvrez le **Gestionnaire de périphériques** de Windows, rubrique
+   **Ports (COM et LPT)**. Le boîtier apparaît sous l'un de ces noms, avec son numéro de port :
+    - « **USB Serial Port (COMx)** » : circuit FTDI ;
+    - un nom contenant « **CH9102** » : circuit WCH (boîtiers plus récents).
+
+    Sans aucune de ces lignes : installez le pilote indiqué sur la page « M5StickC Plus » de
+    docs.m5stack.com (FTDI, ou CH9102 selon le modèle), débranchez et rebranchez le boîtier.
+    La documentation M5Stack précise qu'il faut parfois installer le pilote deux fois.
+
+4. Dans Arduino IDE : **File > New Sketch** (Fichier > Nouveau croquis). Effacez tout et collez :
+
+```cpp
+void setup() {
+  Serial.begin(115200);
+}
+
+void loop() {
+  Serial.println("bonjour");
+  delay(1000);
+}
+```
+
+5. **Tools > Board > esp32 > M5StickCPlus**, puis **Tools > Port** : le port COM vu au point 3.
+6. Cliquez sur le bouton **Upload** (la **flèche vers la droite**, en haut à gauche).
+   Attendez « **Done uploading** » en bas de la fenêtre.
+7. **Tools > Serial Monitor**. En bas à droite du moniteur, choisissez **115200 baud**.
+   « bonjour » doit s'afficher une fois par seconde.
+
+| Ce que vous voyez | Ce que cela veut dire |
+| --- | --- |
+| « bonjour » chaque seconde | Pilote, câble, carte et port sont bons : passez à la partie C |
+| Des carrés ou caractères illisibles | Vitesse du moniteur différente de 115200 (en bas à droite), ou quelques caractères au redémarrage du boîtier (normal s'ils s'arrêtent) |
+| Rien du tout | Mauvais port, ou le croquis n'a pas été téléversé (« Done uploading » absent) |
+| Échec du téléversement | Port occupé (moniteur série ou hackrf-spectra ouvert) ; essayez **Tools > Upload Speed > 115200** puis **Upload** |
+
+#### C. Installer le firmware du scanner (une fois)
+
+1. **File > Open** : `C:\hackrf-spectra\firmware\m5stick-scanner\m5stick-scanner.ino`.
+2. Vérifiez **Tools > Board** = **M5StickCPlus** et **Tools > Port** = le port du boîtier.
+3. **Upload** (la flèche), attendez « **Done uploading** ».
+4. **Tools > Serial Monitor**, **115200 baud** : une ligne
+   `{"format":"hackrf-spectra-scanner",…}` au démarrage, puis des lignes `{"type":"wifi",…}`,
+   `{"type":"ble",…}` et `{"type":"cycle",…}` toutes les 8 secondes environ. La LED rouge
+   clignote à chaque cycle ; l'écran reste éteint (c'est normal).
+5. **Fermez le moniteur série, puis fermez Arduino IDE** : sinon hackrf-spectra ne peut pas
+   ouvrir le port.
+
+Pour revenir au firmware d'origine plus tard, suivez la page « restore factory » du M5StickC
+Plus sur docs.m5stack.com.
+
+#### D. Sur place
 
 1. Mission ouverte, zone choisie. Menu **Matériel > Scanner M5StickC Plus en direct…**.
 2. Choisissez le port (**Rechercher** si la liste est vide), vérifiez la zone,
@@ -789,15 +853,16 @@ fonctions d'attaque).
    `m5stick_….jsonl` est rangé dans `inventaire/`.
 5. Cliquez sur le relevé : les appareils présents s'affichent. Liste blanche comme en 9.1.
 
-#### C. Si ça ne marche pas
+#### E. Si ça ne marche pas
 
 | Symptôme | Cause probable |
 | --- | --- |
-| « port COMx inaccessible » | Moniteur série d'Arduino IDE encore ouvert |
-| Aucun port dans la liste | Pilote FTDI absent, câble de charge seule, ou pyserial non installé |
-| Aucun appareil après 15 s | Firmware non installé, ou mauvais port |
+| « port COMx inaccessible » | Moniteur série d'Arduino IDE encore ouvert : fermez Arduino IDE |
+| Aucun port dans la liste | Pilote FTDI ou CH9102 absent, câble de charge seule, ou pyserial non installé |
+| Aucun appareil après 15 s | Firmware non installé, ou mauvais port : refaites le test « bonjour » (partie B) |
+| Erreur de compilation qui parle de BLE | Paquet esp32 en version 4.x : revenez en 3.3.13 (partie A, point 5) |
 
-#### D. Interpréter et fichiers
+#### F. Interpréter et fichiers
 
 - **Adresse BLE publique** : le fabricant est connu d'après l'adresse. **Adresse aléatoire** :
   pas de fabricant d'après l'adresse, mais la colonne « Fabricant (annonce Bluetooth) » de
