@@ -172,6 +172,7 @@ Organisation du code :
 | `src/hackrf_spectra/dsp/sweep.py` | Balayage natif : plan, décodage des blocs, assemblage |
 | `src/hackrf_spectra/dsp/detection.py` | Plancher de bruit, détection, suivi, persistance |
 | `src/hackrf_spectra/dsp/bandplan.py` | Plan de bandes français indicatif, plan T6 |
+| `src/hackrf_spectra/dsp/signatures.py` | Bibliothèque de signatures (« Ressemble à ») |
 | `src/hackrf_spectra/hw/sweep_source.py` | Sources de balayage HackRF et simulée |
 | `src/hackrf_spectra/io/sweep_csv.py` | Lecture/écriture CSV au format `hackrf_sweep` |
 | `src/hackrf_spectra/mission/` | Mission OSE : relevés, liste blanche, comparaison, image, échange Intelliris |
@@ -219,6 +220,11 @@ Organisation du code :
   20 MHz (début de bloc probablement pas stabilisé après le changement de fréquence).
   Des détections rares peuvent subsister dans les premières cases d'un pas : la liste
   les signale « début de pas : artefact possible ».
+- La colonne **« Ressemble à (indicatif) »** compare chaque signal à une bibliothèque
+  de signatures (DECT, Bluetooth, Wi-Fi, 2G/4G/5G, babyphones, micros FM, 433/868 MHz…)
+  d'après sa bande, sa largeur et son activité (continu ou salves), avec une confiance
+  faible, moyenne ou forte. Ce n'est jamais un statut : la liste blanche et la
+  comparaison restent seules à décider. Détail et sources : `docs/signatures.md`.
 - La détection compare chaque case au niveau médian du bruit local. Avec des cases
   fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
   (valeur affichée dans le panneau).
