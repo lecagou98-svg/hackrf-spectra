@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 3, décembre 2026, pour HackRF Spectra v0.8 (HackRF One / PortaPack H4M en mode HackRF).
+Version 4, décembre 2026, pour HackRF Spectra v0.8.5 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne.
 
 Cette fiche dit **quoi faire, dans quel ordre, sur quelles fréquences et avec quels réglages**.
@@ -40,8 +40,9 @@ Trois règles à garder en tête :
 - [ ] PortaPack chargé, câble USB, antennes : télescopique 40 MHz–6 GHz, 700–2700 MHz,
       GSM/3G/4G, lame 2,4/5/5,8 GHz. Ampli externe 20 dB si vous l'utilisez.
 - [ ] PC chargé, logiciel testé la veille (« Source : HackRF », « Démarrer »).
-- [ ] Smartphone avec l'application BLE, Flipper Zero, WiFi Pineapple / Coconut si prévus (fiche T9).
-      Pineapple : essai fait chez vous, câble USB-C, hub alimenté si besoin, mot de passe connu (section 6.10).
+- [ ] Flipper Zero (Debug ON, Bluetooth OFF), WiFi Pineapple, Coconut, M5StickC, téléphone avec
+      WiGLE, selon la mission (section 9). Câbles USB de données.
+      Pineapple : câble USB-C, hub alimenté si besoin, mot de passe connu (section 9.1).
 - [ ] Autorisation écrite du client présente au dossier.
 
 ---
@@ -124,8 +125,8 @@ donnez un nom clair (« Box Wi-Fi du client, 2,4 GHz »). Pour un client déjà 
 3. Regardez la colonne « Comparaison » : **rouge = nouveau ou plus fort que la référence de
    6 dB** (« Marge »), vert = liste blanche, sans couleur = déjà présent dans la référence.
 4. « Terminer le relevé ».
-5. Si vous avez le WiFi Pineapple : inventaire Wi-Fi de la pièce juste après ce relevé
-   (section 6.10, partie C).
+5. Inventaire des appareils (section 9) : Coconut et M5StickC **pendant** ce relevé ;
+   Pineapple et WiGLE **juste après**.
 
 ### Étape 6 : faire émettre (provocation)
 
@@ -318,7 +319,8 @@ reste en Wi-Fi vient d'un autre appareil (ou du voisinage, à vérifier par le n
 
 **Limite.** Le Wi-Fi 6E (5945–6425 MHz) n'est vu que jusqu'à 6000 MHz.
 
-**Identifier.** Le WiFi Pineapple donne la liste des réseaux et appareils Wi-Fi (section 6.10).
+**Identifier.** Le WiFi Pineapple (2,4 et 5 GHz), le Coconut et le M5StickC (2,4 GHz) donnent la
+liste des réseaux et appareils Wi-Fi (section 9).
 
 ### 6.6 Bluetooth et balises BLE (AirTag, SmartTag, Tile…)
 
@@ -336,8 +338,8 @@ reste en Wi-Fi vient d'un autre appareil (ou du voisinage, à vérifier par le n
 **À l'écran.** Des pointes très brèves, surtout à 2402, 2426 et 2480 MHz, mélangées au Wi-Fi.
 
 **Pièges.** Le HackRF ne distingue pas une balise BLE d'une montre, d'un casque ou d'une
-souris. Pour identifier, utilisez **l'application BLE du smartphone** ou le Flipper Zero, puis
-localisez au niveau (section 7). La partie UWB des AirTag (6–8,5 GHz) est hors de portée du
+souris. Pour identifier, utilisez le M5StickC (9.4) ou l'appli WiGLE (9.5), puis localisez au
+niveau (section 7). La partie UWB des AirTag (6–8,5 GHz) est hors de portée du
 HackRF.
 
 ### 6.7 DECT (téléphones sans fil, babyphones, micros DECT)
@@ -399,14 +401,87 @@ seulement par Bluetooth (balises BLE, 6.6). Beaucoup dorment et ne transmettent 
 **À l'écran.** Salves rares. Une émission continue dans ces bandes est anormale (micro 433).
 Les capteurs d'alarme, stations météo et compteurs du client vont en liste blanche.
 
+**Identifier et localiser.** Le Flipper Zero décode les télécommandes et capteurs connus et
+mesure le niveau en se déplaçant (section 9.2).
+
 ---
 
-### 6.10 Utiliser le WiFi Pineapple Mark VII (inventaire Wi-Fi, fiche T9)
+## 7. Localiser un signal (fiche T8)
+
+1. Dans la liste des signaux, double-clic sur la ligne (ou « Écouter en mode zoom ») :
+   le logiciel passe en mode zoom sur ce signal, centre décalé de 250 kHz.
+2. Mode d'écoute « Niveau seul (sans son) ». Cochez « Activer », réglez une bande passante
+   adaptée et **ne la changez plus** pendant la localisation.
+3. Cochez « Bip de niveau » : le bip monte de 400 à 2600 Hz quand le niveau monte.
+   Réglez le seuil juste sous le niveau du signal.
+4. Panneau Mission : « Type » = « Localisation d'un signal », « Démarrer le relevé »
+   (facultatif, pour garder une trace).
+5. Déplacez-vous lentement. À chaque position, « Noter le point » : heure, niveau moyen de la
+   dernière seconde et écart avec le point précédent.
+6. Le niveau monte d'environ **6 dB à chaque division par deux de la distance**. Quand il
+   monte vite, l'émetteur est proche : cherchez à la main.
+7. Sans antenne directionnelle : utilisez votre corps comme écran (le niveau baisse quand
+   vous êtes entre l'antenne et l'émetteur), et réduisez les gains quand le niveau sature
+   pour garder de la marge.
+8. Appareil trouvé : photo, puis **balayage final** pour vérifier que le signal a disparu.
+
+---
+
+## 8. Lire l'écran : repères rapides
+
+| Ce que vous voyez | Ce que c'est probablement |
+| --- | --- |
+| Raie présente partout, à niveau égal dans toutes les pièces | Relais extérieur (voie descendante), radio, TNT |
+| Signal rouge qui monte nettement quand on s'approche d'un point | Émetteur dans la pièce : à localiser |
+| Signal rouge faible, constant quel que soit l'endroit | Voisinage, à confirmer |
+| Raie dans la 1re case d'un pas de 20 MHz, « début de pas » | Artefact du récepteur |
+| « SATURATION » | Gains trop forts ou émetteur très proche : baisser LNA, puis VGA |
+| Tout le spectre rouge sur une plage | Plage absente de la référence, ou réglages différents |
+
+---
+
+## 9. Méthodes d'utilisation des autres appareils
+
+Le HackRF voit l'énergie d'un signal. Les autres appareils disent **qui** émet (nom, adresse
+MAC, fabricant, protocole) ou servent de **second récepteur**. Le logiciel ne leur demande que
+de la réception.
+
+| Appareil | Ce qu'il apporte | Émet-il pendant l'usage ? | Quand l'utiliser | Essayé sur le vrai matériel |
+| --- | --- | --- | --- | --- |
+| WiFi Pineapple Mark VII (9.1) | Réseaux et appareils Wi-Fi 2,4 et 5 GHz | **Oui** (son Wi-Fi d'administration) | Juste **après** le relevé HackRF | **Oui** |
+| Flipper Zero (9.2) | Niveau et décodage Sub-GHz (300–348, 387–464, 779–928 MHz) | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (15/12/2026, v0.8.5) |
+| WiFi Coconut (9.3) | Appareils Wi-Fi 2,4 GHz, 14 canaux à la fois | Non (écoute passive) | **Pendant** le relevé | Pas encore |
+| M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | Pas encore |
+| Téléphone avec WiGLE (9.5) | Wi-Fi et Bluetooth vus par le téléphone | **Oui** (le téléphone émet) | Juste **après** le relevé HackRF | Pas encore |
+| PortaPack seul, appli Capture (9.6) | Enregistrement d'un signal sur la carte SD, relu au bureau | Non | Sur le terrain sans PC, puis au bureau | Pas encore |
+
+Pour un appareil « pas encore » essayé : suivez la procédure chez vous avant de vous en servir
+en mission, et notez le message exact de toute erreur.
+
+Règle commune : **un appareil qui émet reste éteint pendant les relevés HackRF**, sinon il
+apparaît en rouge. Il sert juste après le relevé, et « Présent si vu » (panneau Mission) est
+réglé pour couvrir le délai (5 min si vous enchaînez).
+
+Mise à jour du logiciel pour ces appareils (une fois) : ZIP de `main` décompressé dans
+`C:\hackrf-spectra`, puis dans « radioconda Prompt », une commande par ligne :
+
+```bat
+cd C:\hackrf-spectra
+pip install pyserial
+pip install --force-reinstall --no-deps .
+hackrf-spectra
+```
+
+Tous les appareils sont aussi accessibles par le menu **Matériel**, en haut de la fenêtre.
+
+### 9.1 WiFi Pineapple Mark VII (inventaire Wi-Fi, fiche T9)
 
 **À quoi il sert.** Le HackRF voit l'énergie d'un signal ; le Pineapple donne les **noms de
 réseaux (SSID), adresses MAC, canaux et fabricants** des appareils Wi-Fi présents. Le
 logiciel croise les deux : pour un signal rouge à 2,4 ou 5 GHz, il montre les appareils Wi-Fi
 vus dans la pièce au même moment, sur la même bande ou le même canal.
+
+**Essayé sur le vrai matériel.**
 
 **Ce que le logiciel lui demande.** Un scan **Recon** uniquement, c'est-à-dire de l'écoute :
 pas de PineAP, pas de désauthentification, pas de capture de poignées de main, pas de modules.
@@ -497,7 +572,7 @@ Si le scan en direct ne marche pas :
 | « injoignable » | Attendre la fin du démarrage ; vérifier le câble, l'alimentation, et que `http://172.16.42.1:1471` répond dans le navigateur |
 | Identifiants refusés | Vérifier le mot de passe en vous connectant dans le navigateur |
 | Le Pineapple s'éteint ou redémarre | Alimentation trop faible : hub USB alimenté |
-| Autre message d'erreur | Noter le message exact et le transmettre : l'API du Pineapple a été vérifiée sur la documentation du firmware 1.x, pas encore sur le 2.1.3 |
+| Autre message d'erreur | Noter le message exact et le transmettre |
 
 Le PC peut rester en mode avion pendant tout ce temps : la liaison USB avec le Pineapple
 n'est pas du Wi-Fi.
@@ -508,41 +583,189 @@ n'est pas du Wi-Fi.
 commentaire des signaux importés dans la fiche de contrôle. Le dossier `inventaire/` reste
 dans le dossier de mission, sur la clé chiffrée.
 
-## 7. Localiser un signal (fiche T8)
+### 9.2 Flipper Zero (Sub-GHz : niveau et décodage)
 
-1. Dans la liste des signaux, double-clic sur la ligne (ou « Écouter en mode zoom ») :
-   le logiciel passe en mode zoom sur ce signal, centre décalé de 250 kHz.
-2. Mode d'écoute « Niveau seul (sans son) ». Cochez « Activer », réglez une bande passante
-   adaptée et **ne la changez plus** pendant la localisation.
-3. Cochez « Bip de niveau » : le bip monte de 400 à 2600 Hz quand le niveau monte.
-   Réglez le seuil juste sous le niveau du signal.
-4. Panneau Mission : « Type » = « Localisation d'un signal », « Démarrer le relevé »
-   (facultatif, pour garder une trace).
-5. Déplacez-vous lentement. À chaque position, « Noter le point » : heure, niveau moyen de la
-   dernière seconde et écart avec le point précédent.
-6. Le niveau monte d'environ **6 dB à chaque division par deux de la distance**. Quand il
-   monte vite, l'émetteur est proche : cherchez à la main.
-7. Sans antenne directionnelle : utilisez votre corps comme écran (le niveau baisse quand
-   vous êtes entre l'antenne et l'émetteur), et réduisez les gains quand le niveau sature
-   pour garder de la marge.
-8. Appareil trouvé : photo, puis **balayage final** pour vérifier que le signal a disparu.
+**À quoi il sert en mission.** Un second récepteur pour les bandes 433 et 868 MHz
+(télécommandes, alarmes, capteurs, micros ISM bon marché) :
 
----
+- **Niveau (RSSI)** : le niveau reçu sur une fréquence, 4 fois par seconde, avec une courbe
+  sur 60 s. On se déplace dans la pièce avec le Flipper pendant que le HackRF reste en place :
+  c'est la localisation par approche (fiche T8) pour un signal rouge Sub-GHz.
+- **Décodage** : il donne le protocole et l'identifiant des télécommandes, sonnettes et
+  capteurs connus (par exemple « Nice FloR-S 52bit »). Un signal rouge à 433,92 MHz qui se
+  décode en télécommande de portail du client est expliqué ; une émission continue qui ne se
+  décode pas reste suspecte.
 
-## 8. Lire l'écran : repères rapides
+**Ce qu'il ne fait pas.** Il ne reçoit que 300–348, 387–464 et 779–928 MHz : ni la 4G, ni le
+Wi-Fi, ni le Bluetooth, ni la VHF 138–174 MHz. 315 et 915 MHz ne sont pas utilisées en France.
+Le logiciel ne lui envoie que deux commandes de réception ; toute autre est refusée.
 
-| Ce que vous voyez | Ce que c'est probablement |
+#### A. Préparer le Flipper (une fois)
+
+1. Sur le Flipper : **Settings > System > Debug : ON** (nécessaire pour le niveau ; le
+   décodage marche sans).
+2. Sur le Flipper : **Settings > Bluetooth : OFF** pendant les missions. Sinon il s'annonce en
+   Bluetooth et apparaît à 2,4 GHz.
+3. Sur le PC : `pip install pyserial` (voir plus haut).
+
+#### B. Sur place
+
+1. Branchez le Flipper en USB avec un câble de données, écran d'accueil affiché.
+   **Fermez qFlipper** et **n'ouvrez pas l'appli Sub-GHz** du Flipper.
+2. Menu **Matériel > Flipper Zero (panneau Sub-GHz)**. Cliquez sur **Rechercher** : le port
+   du Flipper apparaît (par exemple « COM5 »).
+3. « Mode » :
+    - « Niveau (RSSI) » pour mesurer et localiser ;
+    - « Décodage télécommandes / capteurs » pour identifier.
+4. « Fréquence (MHz) » : 433,920 (ou 868,350, ou la fréquence du signal rouge vu au HackRF,
+   à taper avec une virgule).
+5. **Démarrer la réception**. En mode Niveau, le niveau s'affiche en dBm et monte quand on
+   s'approche de l'émetteur. En mode Décodage, une ligne apparaît à chaque trame reconnue.
+6. **Arrêter** avant de changer de mode ou de fréquence.
+7. Si une mission est ouverte, chaque décodage est noté dans `flipper-subghz.csv` du dossier
+   de mission, avec la zone et l'heure.
+
+#### C. Si ça ne marche pas
+
+| Message | Que faire |
 | --- | --- |
-| Raie présente partout, à niveau égal dans toutes les pièces | Relais extérieur (voie descendante), radio, TNT |
-| Signal rouge qui monte nettement quand on s'approche d'un point | Émetteur dans la pièce : à localiser |
-| Signal rouge faible, constant quel que soit l'endroit | Voisinage, à confirmer |
-| Raie dans la 1re case d'un pas de 20 MHz, « début de pas » | Artefact du récepteur |
-| « SATURATION » | Gains trop forts ou émetteur très proche : baisser LNA, puis VGA |
-| Tout le spectre rouge sur une plage | Plage absente de la référence, ou réglages différents |
+| « Aucun Flipper trouvé » | Câble de charge seule : prenez un câble de données. Vérifiez que pyserial est installé |
+| « port … inaccessible » | qFlipper (ou une autre appli) occupe le port : fermez-le |
+| « Commande inconnue du Flipper » | Mode Debug désactivé, ou appli Sub-GHz ouverte sur le Flipper |
+| « Fréquence refusée » / « hors des bandes du Flipper » | Le Flipper ne reçoit que 300–348, 387–464 et 779–928 MHz |
 
----
+### 9.3 WiFi Coconut (Wi-Fi 2,4 GHz, écoute passive)
 
-## 9. Récapitulatif des bandes (France)
+**À quoi il sert en mission.** Ses 14 radios écoutent tous les canaux Wi-Fi 2,4 GHz en même
+temps : il voit les points d'accès et les appareils clients (téléphones, caméras) avec leur
+fabricant, leur nom et leur niveau. Il n'émet pas : il peut tourner **pendant** le relevé
+HackRF. Il ne voit pas le 5 GHz (utilisez le Pineapple).
+
+**Pas encore essayé sur le vrai matériel.**
+
+#### A. Préparer le PC (une fois)
+
+1. **Pilote** : branchez le Coconut, ouvrez **Zadig**, **Options > List All Devices**,
+   choisissez une radio « 802.11n WLAN » (identifiant USB 148F 5370), pilote **WinUSB**,
+   **Replace Driver**. Une seule suffit pour les 14. Attention : une clé Wi-Fi USB du même
+   type (rt2800) branchée sur le PC cessera de marcher.
+2. **Programme** : téléchargez la version « win64 » des outils Coconut sur le portail Hak5
+   (downloads.hak5.org/coconut) et décompressez-la dans `C:\coconut`.
+3. **Vérification** : dans une invite de commandes, `cd C:\coconut` puis
+   `wifi_coconut.exe --list-coconuts`. Le Coconut doit apparaître.
+
+#### B. Sur place
+
+1. Mission ouverte, zone choisie. Menu **Matériel > WiFi Coconut en direct…**.
+2. La première fois : **Parcourir…** et choisissez `C:\coconut\wifi_coconut.exe` (retenu ensuite).
+3. « Zone » = la pièce. **Démarrer l'écoute**.
+4. Lancez en même temps le relevé HackRF de la pièce. La liste du Coconut se remplit
+   (type, fabricant, nom du réseau, niveau en dBm).
+5. À la fin du relevé : **Arrêter et importer**, puis **Fermer**. La capture
+   `coconut_….pcap` est rangée dans `inventaire/` de la mission.
+6. Cliquez sur le relevé dans « Relevés de la mission » : les appareils présents s'affichent.
+   Liste blanche comme pour le Pineapple (9.1, partie C, points 9 et 10).
+
+#### C. Si ça ne marche pas
+
+« wifi_coconut s'est arrêté » suivi d'un message : en général, le pilote WinUSB n'est pas
+installé (partie A, point 1).
+
+### 9.4 M5StickC Plus (scanner Wi-Fi 2,4 GHz et BLE passif)
+
+**À quoi il sert en mission.** Un petit boîtier qui écoute les points d'accès Wi-Fi 2,4 GHz
+(caméras Wi-Fi, box, points d'accès mobiles) et les appareils **Bluetooth basse consommation**
+qui s'annoncent (balises et traceurs type Tile ou AirTag, montres). Il indique si l'adresse BLE
+est publique ou aléatoire. Avec le firmware fourni, il n'émet rien : il peut tourner
+**pendant** le relevé HackRF. Il ne voit ni le 5 GHz, ni les téléphones clients Wi-Fi, ni le
+Bluetooth « classique », ni la 4G. N'utilisez pas Marauder pour cet usage (il contient des
+fonctions d'attaque).
+
+**Pas encore essayé sur le vrai matériel.**
+
+#### A. Installer le firmware (une fois)
+
+1. Installez **Arduino IDE 2** (arduino.cc).
+2. **File > Preferences**, « Additional boards manager URLs » :
+   `https://espressif.github.io/arduino-esp32/package_esp32_index.json`, **OK**.
+3. **Tools > Board > Boards Manager** : « esp32 by Espressif Systems », version **3.3.x**
+   (pas 4.x), **Install**.
+4. **File > Open** : `C:\hackrf-spectra\firmware\m5stick-scanner\m5stick-scanner.ino`.
+5. **Tools > Board > esp32 > M5StickCPlus**, puis **Tools > Port** : le port COM du boîtier
+   (sans port : pilote FTDI de la page « M5StickC Plus » de docs.m5stack.com).
+6. **Upload**, attendez « Done uploading ».
+7. Vérification : **Tools > Serial Monitor**, 115200 : des lignes `{"type":"wifi",…}` et
+   `{"type":"ble",…}` défilent. **Fermez le moniteur série** puis Arduino IDE.
+
+#### B. Sur place
+
+1. Mission ouverte, zone choisie. Menu **Matériel > Scanner M5StickC Plus en direct…**.
+2. Choisissez le port (**Rechercher** si la liste est vide), vérifiez la zone,
+   **Démarrer l'écoute**.
+3. Lancez en même temps le relevé HackRF. Un cycle dure environ 8 s ; la LED rouge clignote à
+   chaque cycle ; la liste se remplit (type, MAC, fabricant ou nature de l'adresse, nom, niveau).
+4. À la fin du relevé : **Arrêter et importer**, puis **Fermer**. Le journal
+   `m5stick_….jsonl` est rangé dans `inventaire/`.
+5. Cliquez sur le relevé : les appareils présents s'affichent. Liste blanche comme en 9.1.
+
+#### C. Si ça ne marche pas
+
+| Symptôme | Cause probable |
+| --- | --- |
+| « port COMx inaccessible » | Moniteur série d'Arduino IDE encore ouvert |
+| Aucun port dans la liste | Pilote FTDI absent, câble de charge seule, ou pyserial non installé |
+| Aucun appareil après 15 s | Firmware non installé, ou mauvais port |
+
+### 9.5 Téléphone avec l'appli WiGLE (Wi-Fi et Bluetooth)
+
+**À quoi il sert en mission.** Le téléphone enregistre les réseaux Wi-Fi et les appareils
+Bluetooth qu'il voit ; le fichier exporté est importé dans la mission. Utile pour le Bluetooth,
+que le Pineapple et le Coconut ne voient pas. Le téléphone **émet** (Wi-Fi et Bluetooth
+allumés pour scanner) : il sert juste **après** le relevé HackRF, pas pendant. WiGLE ne dit pas
+si une adresse BLE est publique ou aléatoire. Les antennes-relais du fichier sont écartées.
+
+**Pas encore essayé sur le vrai matériel.**
+
+1. Faites le relevé HackRF de la pièce, téléphone en mode avion.
+2. Sur le téléphone : activez la localisation, le Wi-Fi et le Bluetooth, ouvrez WiGLE et
+   lancez le scan dans la pièce pendant 2 à 3 minutes. Puis remettez le téléphone en mode avion.
+3. Dans WiGLE : **Base de données > Exporter le parcours vers CSV**. Copiez le fichier sur le
+   PC (câble USB).
+4. Dans le logiciel : menu **Matériel > Importer un fichier (Pineapple, Coconut, WiGLE,
+   M5StickC)…**, choisissez le CSV, la zone, écart d'horloge **0 s** (WiGLE écrit ses heures
+   en temps universel, le logiciel en tient compte), **OK**.
+5. Réglez « Présent si vu » pour couvrir le délai, puis cliquez sur le relevé : les appareils
+   présents s'affichent. Liste blanche comme en 9.1.
+
+### 9.6 PortaPack seul : capture IQ relue au bureau
+
+**À quoi il sert en mission.** Sans PC (véhicule, lieu où le PC est gênant), l'appli
+**Capture** du PortaPack enregistre un morceau de spectre sur la carte SD. Au bureau, le
+logiciel rejoue ce fichier comme si le HackRF recevait : spectre, waterfall, niveau. Utile pour
+garder une trace d'un signal suspect pour le rapport. Le fichier n'est jamais modifié.
+La loi interdit d'écouter le contenu des communications d'autrui : le niveau et la forme du
+signal suffisent.
+
+**Pas encore essayé sur le vrai matériel.**
+
+#### A. Sur le terrain
+
+1. Sur le H4M (sans le PC) : **Receive > Capture**.
+2. Fréquence du signal suspect, débit (**Rate**) 500k, format **C16**.
+3. Bouton d'enregistrement, attendez 10 à 30 secondes, arrêtez. Notez la pièce et l'heure.
+
+#### B. Au bureau
+
+1. H4M éteint, retirez la carte microSD et insérez-la dans le PC.
+2. Dans le dossier `CAPTURES`, copiez **les deux** fichiers de même nom, par exemple
+   `BBD_0001.C16` **et** `BBD_0001.TXT` (sans le `.TXT`, le logiciel refuse le fichier).
+3. Dans le logiciel : « Source » = « Capture IQ (carte SD du PortaPack) » (ou menu
+   **Matériel > Capture IQ du PortaPack (carte SD)…**), puis
+   **Choisir la capture (.C16 / .C8)…**.
+4. « Mode » = « Zoom (temps réel, 20 MHz max) », **Démarrer**. En bas : « Relecture … s / … s » ;
+   la lecture recommence au début à la fin. Le mode balayage ne s'applique pas à une capture.
+
+## 10. Récapitulatif des bandes (France)
 
 | Cible | Plage (MHz) | Case | Plan |
 | --- | --- | --- | --- |
@@ -580,6 +803,9 @@ des bandes de fréquences (TNRBF) de l'ANFR.
   https://www.arcep.fr/la-regulation/grands-dossiers-reseaux-mobiles/la-couverture-mobile-en-metropole/le-patrimoine-de-frequences-des-operateurs-mobiles.html
 - Hak5, documentation du WiFi Pineapple Mark VII (branchement USB, adresse 172.16.42.1:1471,
   alimentation 2 A) : https://docs.hak5.org/wifi-pineapple
+- Procédures détaillées des appareils, dans le dossier `docs/` du logiciel : `pineapple-direct.md`,
+  `flipper-zero.md`, `coconut-direct.md`, `m5stick-scanner.md`, `inventaire-appareils.md`
+  (WiGLE), `captures-portapack.md`.
 - ANFR, Tableau national de répartition des bandes de fréquences (TNRBF).
 - Essais de HackRF Spectra sur PortaPack H4M, décembre 2026 (gains, téléphone vu en 1800 MHz,
   artefacts de début de pas).
