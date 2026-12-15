@@ -204,6 +204,15 @@ def _app():
     return QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
 
 
+def _dispose(dlg):
+    """Détruit la fenêtre tout de suite : laissée au ramasse-miettes, elle survivrait à
+    QApplication et ferait planter Python à la sortie."""
+    import shiboken6
+
+    dlg.shutdown()
+    shiboken6.delete(dlg)
+
+
 def test_dialog_audio_logs_to_mission(tmp_path):
     _app()
     from hackrf_spectra.ui.stimulation_dialog import LOG_NAME, StimulationDialog
@@ -220,7 +229,7 @@ def test_dialog_audio_logs_to_mission(tmp_path):
     assert outs[-1].stopped and dlg.play_button.isEnabled()
     log = (tmp_path / LOG_NAME).read_text(encoding="utf-8-sig")
     assert "Salon;Acoustique;Tonalité fixe 1000 Hz" in log and ";1,0" in log
-    dlg.shutdown()
+    _dispose(dlg)
 
 
 def test_dialog_carrier_needs_consent_and_resumes_reception(tmp_path):
@@ -260,7 +269,7 @@ def test_dialog_carrier_needs_consent_and_resumes_reception(tmp_path):
     dlg.tx_duration_spin.setValue(30)
     dlg.ledger.record("868.0", time.time() - 31, 30)
     assert "épuisé" in dlg.transmit() and state["calls"] == [False, True]  # réception non coupée
-    dlg.shutdown()
+    _dispose(dlg)
 
 
 def test_main_window_has_stimulation_menu(tmp_path):
