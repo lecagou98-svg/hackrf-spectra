@@ -143,3 +143,33 @@ def test_dialog_listens_then_imports(tmp_path):
     assert head["format"] == "hackrf-spectra-scanner"
     assert settings.value("m5stick/port") == "COM5"
     dlg.close()
+
+
+def test_diagnostic_lines_are_read_and_reboots_counted():
+    from hackrf_spectra.hw.m5stick import ScannerReceiver
+    from hackrf_spectra.ui.m5stick_dialog import scanner_status
+
+    rec = ScannerReceiver(port=None, clock=lambda: 0.0)
+    boot = (b"m5stick-scanner : demarrage\r\n"
+            b"m5stick-scanner : cause du dernier redemarrage = mise sous tension\r\n"
+            b"m5stick-scanner : Wi-Fi pret (scan passif)\r\n")
+    rec.feed(boot)
+    assert rec.boots == 1 and rec.boot_cause == "mise sous tension"
+    assert rec.lines == [] and rec.hello is None
+    assert "Wi-Fi pret" in scanner_status(rec, 0)
+    rec.feed(b"m5stick-scanner : demarrage\r\n"
+             b"m5stick-scanner : cause du dernier redemarrage = PLANTAGE (exception)\r\n")
+    text = scanner_status(rec, 0)
+    assert "redémarré 2 fois" in text and "PLANTAGE" in text
+
+
+def test_firmware_stays_passive_and_announces_itself():
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "firmware" / "m5stick-scanner" / "m5stick-scanner.ino").read_text(
+        encoding="utf-8")
+    assert "setActiveScan(false)" in src
+    assert "WiFi.scanNetworks(false, true, true" in src
+    for forbidden in ("softAP", "WiFi.begin(", "esp_wifi_80211_tx", "startAdvertising", "LED_PIN"):
+        assert forbidden not in src
+    assert 'diag("demarrage")' in src and "esp_reset_reason()" in src

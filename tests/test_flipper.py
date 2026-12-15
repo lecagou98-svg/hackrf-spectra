@@ -252,3 +252,18 @@ def test_panel_sweep_and_rfid_modes(tmp_path):
     assert "Badge 125 kHz : EM4100 0102030405" in panel.packet_list.item(0).text()
     assert "EM4100 0102030405" in (tmp_path / RFID_LOG_NAME).read_text(encoding="utf-8-sig")
     panel.stop()
+
+
+def test_button_and_status_follow_start_and_stop():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from hackrf_spectra.ui.flipper_panel import FlipperPanel
+
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    port = FakeSerial()
+    panel = FlipperPanel(port_factory=lambda name: port, list_ports=lambda: [("COM4", "Flipper Zero")])
+    panel.mode_box.setCurrentIndex(panel.mode_box.findData("sweep"))
+    panel.start_button.click()
+    assert panel.start_button.text() == "Arrêter" and "Balayage en cours" in panel.status.text()
+    panel.start_button.click()
+    assert panel.start_button.text() == "Démarrer la réception" and panel.status.text().startswith("Arrêté")

@@ -16,6 +16,7 @@ from typing import Callable, Optional
 from ..inventory.readers import SCANNER_FORMAT, Observation, scanner_line_to_observation
 
 BAUD = 115200
+DIAG_PREFIX = "m5stick-scanner :"   # lignes lisibles du firmware (démarrage, cause de redémarrage)
 
 
 class ScannerError(RuntimeError):
@@ -51,6 +52,9 @@ class ScannerReceiver:
         self.lines: list[dict] = []          # lignes datées, pour le journal
         self.hello: Optional[dict] = None
         self.cycles = 0
+        self.boots = 0                       # nombre de démarrages vus pendant l'écoute
+        self.boot_cause = ""                 # cause du dernier redémarrage annoncée par le firmware
+        self.last_diag = ""                  # dernière ligne de diagnostic lisible
         self.error = ""
         self._buf = b""
         self._lock = threading.Lock()
@@ -87,6 +91,9 @@ class ScannerReceiver:
         now = self.clock()
         for raw in lines:
             text = raw.decode("utf-8", "replace").strip()
+            if text.startswith(DIAG_PREFIX):
+                self._diag(text[len(DIAG_PREFIX):].strip())
+                continue
             if not text.startswith("{"):
                 continue  # messages de démarrage de l'ESP32
             try:
@@ -105,6 +112,13 @@ class ScannerReceiver:
                 d["t"] = round(now, 2)
                 with self._lock:
                     self.lines.append(d)
+
+    def _diag(self, msg: str) -> None:
+        self.last_diag = msg
+        if msg == "demarrage":
+            self.boots += 1
+        elif msg.startswith("cause du dernier redemarrage"):
+            self.boot_cause = msg.split("=", 1)[-1].strip()
 
     def observations(self) -> list[Observation]:
         with self._lock:
