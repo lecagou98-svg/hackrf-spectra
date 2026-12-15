@@ -252,6 +252,14 @@ Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
 Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
 en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).
 
+### Chronologie par pièce et alertes
+
+Le panneau « Chronologie par pièce » (onglet à côté de Mission OSE, menu Affichage) réunit
+sur un seul fil les détections du HackRF, du Pineapple, du M5StickC, du Coconut, de WiGLE et
+du Flipper Zero, et alerte (bip, bandeau rouge, barre d'état) à la première apparition d'un
+émetteur hors liste blanche et absent de l'empreinte de référence de la pièce. Voir
+[docs/chronologie-pieces.md](docs/chronologie-pieces.md).
+
 ## Licence
 
 GPL-3.0-or-later (voir `LICENSE`). libhackrf est distribuée sous GPL-2.0-or-later.
