@@ -284,3 +284,17 @@ def test_devices_seen_during_survey(win, tmp_path):
 def test_view_menu_lists_both_panels(win):
     texts = [a.text() for a in win.view_menu.actions()]
     assert texts == ["Panneau Mission OSE", "Panneau Flipper Zero"]
+
+
+def test_hardware_menu_needs_a_mission_then_opens_tools(win, tmp_path, monkeypatch):
+    shown = []
+    monkeypatch.setattr(QtWidgets.QMessageBox, "information", lambda *a, **k: shown.append(a[2]))
+    texts = [a.text() for a in win.hardware_menu.actions() if a.text()]
+    assert texts[0].startswith("WiFi Pineapple") and any("M5StickC" in t for t in texts)
+    assert any("Flipper" in t for t in texts) and any("Capture IQ" in t for t in texts)
+    assert win.mission.open_hardware("pineapple") is False and "mission" in shown[0]
+    win.mission.new_plain("Menu", tmp_path / "missions")
+    opened = []
+    monkeypatch.setattr(win.mission, "_open_coconut", lambda: opened.append("coconut"))
+    win.hardware_menu.actions()[1].trigger()
+    assert opened == ["coconut"] and not win.mission_dock.isHidden()

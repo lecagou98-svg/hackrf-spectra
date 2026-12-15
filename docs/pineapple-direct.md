@@ -36,8 +36,9 @@ hackrf-spectra
 
 2. Branchez le Pineapple au PC par son câble USB-C et attendez son démarrage (2 à 3 minutes).
    Vérifiez dans le navigateur que `http://172.16.42.1:1471` affiche son interface.
-3. Dans hackrf-spectra, ouvrez ou créez une mission. Dans **Appareils Wi-Fi / Bluetooth**,
-   cliquez sur **Pineapple en direct (scan Recon)…**.
+3. Dans hackrf-spectra, ouvrez ou créez une mission (panneau **Mission OSE** à droite), puis
+   menu **Matériel > WiFi Pineapple en direct (scan Recon)…** en haut de la fenêtre. (Le même
+   bouton se trouve tout en bas du panneau Mission, section **Appareils Wi-Fi / Bluetooth**.)
 4. Adresse `172.16.42.1`, port `1471`, identifiant `root`, votre mot de passe du Pineapple,
    zone « Salon », durée 60 s, bandes « 2,4 et 5 GHz ». Cliquez sur **Lancer le scan**.
 5. La fenêtre affiche l'avancement, puis le compte rendu : « pineapple-recon_….json importé

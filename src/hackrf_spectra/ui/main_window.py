@@ -290,6 +290,38 @@ class MainWindow(QtWidgets.QMainWindow):
         action = dock.toggleViewAction()
         action.setText("Panneau Flipper Zero")
         self.view_menu.addAction(action)
+        self._build_hardware_menu()
+
+    def _build_hardware_menu(self) -> None:
+        """Menu « Matériel » : accès direct à chaque outil, sans chercher dans le panneau Mission."""
+        self.hardware_menu = self.menuBar().addMenu("Matériel")
+        for text, kind in (("WiFi Pineapple en direct (scan Recon)…", "pineapple"),
+                           ("WiFi Coconut en direct…", "coconut"),
+                           ("Scanner M5StickC Plus en direct…", "m5stick"),
+                           ("Importer un fichier (Pineapple, Coconut, WiGLE, M5StickC)…", "fichier")):
+            act = self.hardware_menu.addAction(text)
+            act.triggered.connect(lambda _checked=False, k=kind: self._open_hardware(k))
+        self.hardware_menu.addSeparator()
+        flipper = self.hardware_menu.addAction("Flipper Zero (panneau Sub-GHz)")
+        flipper.triggered.connect(self._show_flipper)
+        iq = self.hardware_menu.addAction("Capture IQ du PortaPack (carte SD)…")
+        iq.triggered.connect(self._choose_capture_source)
+
+    def _open_hardware(self, kind: str) -> None:
+        self.mission_dock.show()
+        self.mission_dock.raise_()
+        self.mission.open_hardware(kind)
+
+    def _show_flipper(self) -> None:
+        self.flipper_dock.show()
+        self.flipper_dock.raise_()
+
+    def _choose_capture_source(self) -> None:
+        if self.running:
+            QtWidgets.QMessageBox.information(self, "Matériel", "Arrêtez d'abord la réception (bouton Arrêter).")
+            return
+        self.source_box.setCurrentText(SOURCE_FILE)
+        self._ask_capture_file()
 
     def _on_signal_menu(self, pos: QtCore.QPoint) -> None:
         table = self.sweep.table

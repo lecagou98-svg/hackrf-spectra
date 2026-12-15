@@ -795,13 +795,25 @@ class MissionPanel(QtCore.QObject):
             return
         self.m5stick_dialog().exec()
 
+    NO_MISSION_TEXT = ("Ouvrez ou créez d'abord une mission : panneau « Mission OSE » à droite, boutons "
+                       "« Nouvelle mission… » ou « Ouvrir une mission… ».")
+
+    def open_hardware(self, kind: str) -> bool:
+        """Menu « Matériel » : ouvre l'outil demandé, ou explique qu'il faut une mission ouverte."""
+        if self.mission is None:
+            QtWidgets.QMessageBox.information(self._parent_widget, "Matériel", self.NO_MISSION_TEXT)
+            return False
+        {"pineapple": self._open_pineapple, "coconut": self._open_coconut, "m5stick": self._open_m5stick,
+         "fichier": self._ask_import_devices}[kind]()
+        return True
+
     def _ask_import_devices(self) -> None:
         if self.mission is None:
             return
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE)",
+            self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE, M5StickC)",
             self._recall("mission/last_devices_dir", str(Path.home())),
-            "Fichiers Wi-Fi / Bluetooth (*.json *.pcap *.cap *.csv);;Tous les fichiers (*)")
+            "Fichiers Wi-Fi / Bluetooth (*.json *.pcap *.cap *.csv *.jsonl);;Tous les fichiers (*)")
         if not path:
             return
         self._remember("mission/last_devices_dir", str(Path(path).parent))
