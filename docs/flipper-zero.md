@@ -1,4 +1,4 @@
-# Flipper Zero par USB : niveau Sub-GHz et décodage (réception seule)
+# Flipper Zero par USB : Sub-GHz et badges 125 kHz (réception et lecture seules)
 
 Le panneau **Flipper Zero (Sub-GHz)** (onglet à côté de « Mission OSE », ou menu
 Affichage) utilise le Flipper branché en USB comme **second récepteur** :
@@ -14,12 +14,32 @@ Affichage) utilise le Flipper branché en USB comme **second récepteur** :
 Bandes du Flipper : 300–348, 387–464 et 779–928 MHz (circuit CC1101). Il ne couvre ni le
 GSM/4G, ni le Wi-Fi, ni le Bluetooth : c'est le HackRF qui s'en charge.
 
+- **Balayage Sub-GHz** : le Flipper passe environ 1 s sur chacune de ces fréquences, en
+  boucle : 315 ; 390 ; 418 ; 433,075 ; 433,92 ; 434,775 ; 446,1 (PMR 446) ; 868,35 ;
+  868,95 ; 869,85 ; 915 MHz. Le tableau donne pour chaque fréquence le dernier niveau maximal
+  et le maximum depuis le début. Les niveaux sont notés dans `flipper-balayage.csv` de la
+  mission. C'est un complément du HackRF pour repérer un émetteur 433/868 MHz qui ne
+  transmet que par moments.
+- **Lecture badge RFID 125 kHz** : posez un badge ou une étiquette trouvés sur place contre
+  le dos du Flipper. Le type (EM4100, HID Prox, Indala…) et l'identifiant s'affichent, puis
+  sont notés dans `flipper-rfid.csv` de la mission. La lecture reprend automatiquement pour
+  le badge suivant.
+
+**NFC** : la ligne de commande du firmware Momentum mntm-009 n'a pas de commande de lecture
+NFC (seulement `nfc field`, qui allume le champ sans rien lire). La lecture NFC n'est donc pas
+possible depuis le logiciel : utilisez l'appli NFC du Flipper lui-même.
+
 ## Réception seule
 
-Le logiciel n'envoie au Flipper que deux commandes de sa ligne de commande :
-`subghz rx_carrier <fréquence>` et `subghz rx <fréquence> 0`, plus Ctrl+C pour les arrêter.
-Toute autre commande est refusée par le logiciel avant d'atteindre le port USB : aucune
-émission n'est possible depuis hackrf-spectra.
+Le logiciel n'envoie au Flipper que trois commandes de sa ligne de commande :
+`subghz rx_carrier <fréquence>`, `subghz rx <fréquence> 0` et `rfid read`, plus Ctrl+C pour
+les arrêter. Toute autre commande est refusée par le logiciel avant d'atteindre le port USB :
+aucune émission radio, aucune écriture ni émulation de badge (`subghz tx`, `rfid write`,
+`rfid emulate`, `nfc field`…) n'est possible depuis hackrf-spectra.
+
+Remarque sur la lecture RFID : pour lire un badge passif, le Flipper l'alimente par un champ
+magnétique 125 kHz d'une portée de quelques centimètres, comme tout lecteur de badge. Il
+n'écrit rien sur le badge et ne se fait passer pour aucun badge.
 
 ## Préparer le Flipper (une fois)
 
@@ -55,6 +75,16 @@ hackrf-spectra
 5. **Décodage** : Mode « Décodage télécommandes / capteurs », 433,920, **Démarrer la réception**,
    appuyez sur la télécommande : une ligne apparaît avec le protocole et la clé. Si une
    mission est ouverte, la ligne est aussi dans `flipper-subghz.csv` de la mission.
+
+6. **Balayage** : Mode « Balayage Sub-GHz (plusieurs fréquences) », **Démarrer la réception**
+   (mode Debug nécessaire). Au bout d'environ 15 s, le tableau contient les 11 fréquences.
+   Appuyez sur la télécommande 433 MHz près du Flipper : la ligne 433,920 indique un maximum
+   nettement plus haut (par exemple −45 dBm au lieu de −85). **Arrêter**.
+7. **Badge RFID** : Mode « Lecture badge RFID 125 kHz », **Démarrer la réception**, posez un
+   badge 125 kHz (badge d'immeuble, de parking) contre le dos du Flipper : une ligne
+   « Badge 125 kHz : EM4100 … » (ou autre type) apparaît en une ou deux secondes. **Arrêter**.
+   Les badges NFC 13,56 MHz (cartes bancaires, Navigo, la plupart des badges récents) ne
+   sont pas lus par ce mode.
 
 Si le panneau affiche « Commande inconnue du Flipper », activez le mode Debug (étape 1 de la
 préparation) ou fermez l'appli Sub-GHz sur le Flipper.

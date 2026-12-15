@@ -164,3 +164,91 @@ def test_repeated_frames_without_silence_are_split():
     clock.t += 0.5
     rec._flush_packet()
     assert len(rec.packets) == 2 and all(p.text.startswith("Nice FloR-S 52bit") for p in rec.packets)
+
+
+def test_rfid_read_only_and_never_write_or_emulate():
+    assert safe_command("rfid") == "rfid read"
+    rec = FlipperReceiver(FakeSerial(), "rfid", 0)
+    for bad in (b"rfid write EM4100 0102030405\r", b"rfid emulate EM4100 0102030405\r", b"nfc field\r",
+                b"rfid raw_emulate x\r"):
+        with pytest.raises(FlipperError, match="refusée"):
+            rec._write(bad)
+    for bad in ("rfid_write", "emulate", "nfc"):
+        with pytest.raises(FlipperError):
+            safe_command(bad, 433.92e6)
+
+
+def test_rfid_badge_read_then_restarted_without_duplicates():
+    clock = Clock()
+    port = FakeSerial()
+    rec = FlipperReceiver(port, "rfid", 0, clock=clock)
+    badge = "Reading RFID...\r\nPress Ctrl+C to abort\r\nEM4100 0102030405\r\nFC: 2 Card: 1029 (RW)\r\nReading stopped\r\n"
+    rec.feed(badge)
+    rec.tick()
+    assert port.written[-1] == b"rfid read\r"
+    clock.t += 1
+    rec.feed(badge)  # même badge toujours posé
+    clock.t += 10
+    rec.feed(badge.replace("0102030405", "0A0B0C0D0E"))
+    assert [p.text.splitlines()[0] for p in rec.packets] == ["EM4100 0102030405", "EM4100 0A0B0C0D0E"]
+    assert rec.packets[0].frequency_hz == 125_000 and "Card: 1029" in rec.packets[0].text
+
+
+def test_sweep_steps_through_frequencies_and_keeps_levels():
+    clock = Clock()
+    port = FakeSerial()
+    rec = FlipperReceiver(port, "sweep", 0, clock=clock, sweep_mhz=(433.92, 868.35), dwell_s=1.0)
+    rec._write(b"subghz rx_carrier 433920000\r")
+    rec._step_t0 = clock.t
+    clock.t += 0.15
+    rec.feed("RSSI: -20.0dbm\r")  # juste après le changement : ignoré
+    for v in (-80, -45, -60):
+        clock.t += 0.25
+        rec.feed(f"RSSI: {v}.0dbm\r")
+    clock.t += 0.2
+    rec.tick()
+    assert port.written[-2:] == [ETX, b"subghz rx_carrier 868350000\r"]
+    for v in (-95, -94):
+        clock.t += 0.3
+        rec.feed(f"RSSI: {v}.0dbm\r")
+    clock.t += 0.5
+    rec.tick()
+    assert port.written[-1] == b"subghz rx_carrier 433920000\r"
+    s1, s2 = rec.steps
+    assert (s1.frequency_hz, s1.max_dbm, s1.samples) == (433_920_000, -45.0, 3)
+    assert (s2.frequency_hz, s2.max_dbm) == (868_350_000, -94.0)
+    with pytest.raises(FlipperError, match="bandes"):
+        FlipperReceiver(FakeSerial(), "sweep", 0, sweep_mhz=(433.92, 2400.0))
+
+
+def test_panel_sweep_and_rfid_modes(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from hackrf_spectra.hw.flipper import SweepStep
+    from hackrf_spectra.ui.flipper_panel import RFID_LOG_NAME, SWEEP_LOG_NAME, FlipperPanel
+
+    QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    port = FakeSerial()
+    panel = FlipperPanel(mission_info=lambda: (tmp_path, "Salon"), port_factory=lambda name: port,
+                         list_ports=lambda: [("COM5", "Flipper Zero")])
+    panel.mode_box.setCurrentIndex(panel.mode_box.findData("sweep"))
+    assert not panel.freq_box.isEnabled() and not panel.sweep_table.isHidden()
+    assert panel.start() == ""
+    assert b"subghz rx_carrier 315000000\r" in port.written
+    rec = panel.receiver
+    with rec._lock:
+        rec.steps.append(SweepStep(1e12, 433_920_000, -52.5, -70.0, 4))
+    panel.refresh()
+    assert panel.sweep_table.rowCount() == 1 and panel.sweep_table.item(0, 2).text() == "-52,5"
+    assert "433,920;-52,5" in (tmp_path / SWEEP_LOG_NAME).read_text(encoding="utf-8-sig")
+    panel.stop()
+    panel.mode_box.setCurrentIndex(panel.mode_box.findData("rfid"))
+    assert panel.start() == "" and port.written[-1] == b"rfid read\r"
+    port.push("EM4100 0102030405\r\nFC: 2 Card: 1029\r\nReading stopped\r\n")
+    deadline = time.monotonic() + 3
+    while panel.packet_list.count() == 0 and time.monotonic() < deadline:
+        time.sleep(0.05)
+        panel.refresh()
+    assert "Badge 125 kHz : EM4100 0102030405" in panel.packet_list.item(0).text()
+    assert "EM4100 0102030405" in (tmp_path / RFID_LOG_NAME).read_text(encoding="utf-8-sig")
+    panel.stop()
