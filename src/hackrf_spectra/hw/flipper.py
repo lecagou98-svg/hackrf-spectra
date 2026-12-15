@@ -36,6 +36,8 @@ _ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _NOISE_LINES = re.compile(r"^(Load_keystore|Listening at|Receiving at frequency|Press CTRL\+C|Packets received|>:|\.+$)",
                           re.IGNORECASE)
 PACKET_GAP_S = 0.15
+# Première ligne d'un décodage : « Princeton 24bit », « Nice FloR-S 52bit »…
+_PACKET_HEAD = re.compile(r"^\S.*\b\d+\s?bit\b", re.IGNORECASE)
 
 
 class FlipperError(RuntimeError):
@@ -194,7 +196,9 @@ class FlipperReceiver:
             if not stripped or _NOISE_LINES.match(stripped) or stripped == self.command:
                 continue
             if self.mode == "rx":
-                if self._pending and now - self._pending_t > PACKET_GAP_S:
+                # Nouveau paquet après un silence, ou quand une nouvelle en-tête « Protocole NNbit »
+                # arrive (une télécommande répète sa trame plusieurs fois de suite).
+                if self._pending and (now - self._pending_t > PACKET_GAP_S or _PACKET_HEAD.match(stripped)):
                     self._flush_packet(force=True)
                 self._pending.append(stripped)
                 self._pending_t = now
