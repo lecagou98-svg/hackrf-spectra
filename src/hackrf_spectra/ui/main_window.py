@@ -16,6 +16,7 @@ from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
 from ..hw.listener import Listener
 from ..hw.source import HackRFSource, SimulatedSource, Source, TunerSettings
 from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGains, SweepSource
+from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
 from .spectrum_view import SpectrumView
@@ -95,6 +96,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.setCentralWidget(self.central_stack)
         self._build_controls()
         self._build_mission_dock()
+        self._build_flipper_dock()
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -265,6 +267,28 @@ class MainWindow(QtWidgets.QMainWindow):
         table = self.sweep.table
         table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
         table.customContextMenuRequested.connect(self._on_signal_menu)
+
+    def _build_flipper_dock(self) -> None:
+        def mission_info():
+            m = self.mission.mission
+            return (m.folder if m is not None else None), self.mission.zone_box.currentText().strip()
+
+        self.flipper = FlipperPanel(self, mission_info=mission_info)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(self.flipper.widget)
+        scroll.setWidgetResizable(True)
+        dock = QtWidgets.QDockWidget("Flipper Zero (Sub-GHz)", self)
+        dock.setObjectName("flipper")
+        dock.setWidget(scroll)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.tabifyDockWidget(self.mission_dock, dock)
+        self.mission_dock.raise_()
+        self.flipper_dock = dock
+        action = dock.toggleViewAction()
+        action.setText("Panneau Flipper Zero")
+        self.menuBar().actions()[0].menu().addAction(action)
 
     def _on_signal_menu(self, pos: QtCore.QPoint) -> None:
         table = self.sweep.table
@@ -801,6 +825,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self._save_settings()
         self.mission.shutdown()
+        self.flipper.shutdown()
         self.sweep.shutdown()
         self.stop()
         super().closeEvent(event)

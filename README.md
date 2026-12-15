@@ -145,6 +145,11 @@ PortaPack se rejouent en mode zoom : Source « Capture IQ (carte SD du PortaPack
 hackrf-spectra --simulation
 ```
 
+## Flipper Zero (Sub-GHz, réception seule)
+
+Le panneau « Flipper Zero (Sub-GHz) » lit le niveau et les décodages du Flipper branché en
+USB (`pip install pyserial` une fois). Voir [docs/flipper-zero.md](docs/flipper-zero.md).
+
 ## Développement
 
 ```bash
