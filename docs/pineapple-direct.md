@@ -47,5 +47,6 @@ hackrf-spectra
    voir les appareils présents.
 
 Si la fenêtre indique « injoignable », vérifiez l'étape 2. Si elle indique une autre erreur,
-envoyez-moi le message exact : la documentation de l'API date du firmware 1.x et je n'ai pas
-pu la vérifier sur le firmware 2.1.3.
+envoyez-moi le message exact. La documentation de l'API date du firmware 1.x. Le scan en direct
+a été validé le 15/12/2026 sur un Pineapple Mark VII en firmware 2.1.3, avec hackrf-spectra 0.8.3
+(Windows).
