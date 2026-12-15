@@ -133,6 +133,12 @@ bien détecté.
 
 Un exécutable Windows autonome (DLL incluses) est prévu dans une étape suivante.
 
+## Relire une capture du PortaPack
+
+Les fichiers `BBD_xxxx.C16` / `.C8` (avec leur `.TXT`) enregistrés par l'appli Capture du
+PortaPack se rejouent en mode zoom : Source « Capture IQ (carte SD du PortaPack) ». Voir
+[docs/captures-portapack.md](docs/captures-portapack.md).
+
 ## Essai sans HackRF
 
 ```bash
@@ -234,6 +240,9 @@ MAC privées signalées. Lecture seule : rien n'est émis. Voir
 [docs/inventaire-appareils.md](docs/inventaire-appareils.md) (limites et procédure d'essai).
 Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
 [docs/coconut-direct.md](docs/coconut-direct.md).
+
+Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
+en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).
 
 ## Licence
 

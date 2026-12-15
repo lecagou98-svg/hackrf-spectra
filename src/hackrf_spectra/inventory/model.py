@@ -147,7 +147,8 @@ class Device:
 
     @property
     def vendor_and_kind(self) -> tuple[Optional[str], str]:
-        return describe_address(self.mac, self.techno)
+        kinds = {o.ble_aleatoire for o in self.observations if o.ble_aleatoire is not None}
+        return describe_address(self.mac, self.techno, kinds.pop() if len(kinds) == 1 else None)
 
     @property
     def count(self) -> int:
@@ -157,7 +158,7 @@ class Device:
         """« Wi-Fi AP 24:0A:C4:12:34:56, Espressif Inc., « cam-123 » »."""
         vendor, kind = self.vendor_and_kind
         parts = [f"{TECHNO_SHORT.get(self.techno, self.techno)} {self.mac}"]
-        if vendor and self.techno == BLE:
+        if vendor and self.techno == BLE and kind != "publique":
             # En BLE, l'adresse peut être aléatoire : le préfixe ne désigne alors aucun fabricant.
             parts.append(f"préfixe {vendor} (si MAC publique)")
         elif vendor:

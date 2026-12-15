@@ -89,12 +89,19 @@ def bt_company(company_id) -> Optional[str]:
     return _bt_table().get(value)
 
 
-def describe_address(mac: str, techno: str) -> tuple[Optional[str], str]:
+def describe_address(mac: str, techno: str, ble_random: Optional[bool] = None) -> tuple[Optional[str], str]:
     """Fabricant (ou None) et nature de l'adresse : « publique », « privée (aléatoire) »…
 
-    ``techno`` : ``WIFI_AP``, ``WIFI_CLIENT``, ``BT`` ou ``BLE``.
+    ``techno`` : ``WIFI_AP``, ``WIFI_CLIENT``, ``BT`` ou ``BLE``. ``ble_random`` : type
+    d'adresse BLE quand l'outil le donne (scanner M5StickC), sinon None.
     """
     vendor = oui_vendor(mac)
+    if techno == "BLE" and ble_random is not None:
+        if ble_random:
+            top = first_octet(mac) >> 6
+            return None, {0b11: "aléatoire statique", 0b01: "privée aléatoire (change souvent)",
+                          0b00: "aléatoire non résoluble"}.get(top, "aléatoire")
+        return vendor, "publique"
     if techno == "BLE":
         if vendor and not is_locally_administered(mac):
             return vendor, "publique (fabricant si l'adresse n'est pas aléatoire)"
