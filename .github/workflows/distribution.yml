@@ -69,6 +69,7 @@ jobs:
           }
           Select-String -Path diag-autonome.txt -Pattern "autonome"
           dist\complete\outils\hackrf\hackrf_info.exe; "hackrf_info : code $LASTEXITCODE (1 = aucun HackRF, normal ici)"
+          exit 0
       - name: Installateurs (Inno Setup)
         shell: pwsh
         run: |
