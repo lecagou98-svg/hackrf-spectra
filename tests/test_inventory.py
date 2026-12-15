@@ -304,3 +304,12 @@ def test_old_mission_without_inventory_opens(tmp_path):
     again = Mission.open(m.folder)
     assert again.device_whitelist == [] and again.window_s == 120
     assert again.devices_for_survey(_survey()) == [] and again.write_inventory() is None
+
+
+def test_new_mission_never_created_inside_another(tmp_path):
+    first = Mission.create(tmp_path, name="Chambre")
+    # Dossier de la mission précédente (ou un de ses sous-dossiers) choisi par erreur.
+    second = Mission.create(first.folder / "releves", name="Salon")
+    assert second.folder.parent == tmp_path
+    third = Mission.create(first.folder, name="Salon")
+    assert third.folder.parent == tmp_path and third.folder != second.folder

@@ -550,7 +550,9 @@ class MissionPanel(QtCore.QObject):
         zone = self.zone_box.currentText().strip()
         ref = self.mission.reference_for(zone)
         if ref is None:
-            self.ref_label.setText(f"Pas encore d'empreinte de référence pour « {zone} ».")
+            self.ref_label.setText(f"Pas encore d'empreinte de référence pour « {zone} » dans cette mission. "
+                                   "Faites d'abord un relevé de type « Empreinte de référence » dans cette zone "
+                                   "(Démarrer le relevé, puis Terminer).")
             return
         self._load_reference_file(self.mission.path(ref.donnees))
 
