@@ -259,10 +259,11 @@ class MainWindow(QtWidgets.QMainWindow):
         self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
         self.mission_dock = dock
         # Menu pour rouvrir le panneau s'il a été fermé par sa croix.
-        view_menu = self.menuBar().addMenu("Affichage")
+        # Référence gardée : sous Windows, le menu relu par menuBar().actions() peut être déjà détruit.
+        self.view_menu = self.menuBar().addMenu("Affichage")
         action = dock.toggleViewAction()
         action.setText("Panneau Mission OSE")
-        view_menu.addAction(action)
+        self.view_menu.addAction(action)
         # Clic droit sur la liste des signaux : liste blanche.
         table = self.sweep.table
         table.setContextMenuPolicy(QtCore.Qt.CustomContextMenu)
@@ -288,7 +289,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.flipper_dock = dock
         action = dock.toggleViewAction()
         action.setText("Panneau Flipper Zero")
-        self.menuBar().actions()[0].menu().addAction(action)
+        self.view_menu.addAction(action)
 
     def _on_signal_menu(self, pos: QtCore.QPoint) -> None:
         table = self.sweep.table
