@@ -58,3 +58,6 @@ hackrf-spectra
 
 Si le panneau affiche « Commande inconnue du Flipper », activez le mode Debug (étape 1 de la
 préparation) ou fermez l'appli Sub-GHz sur le Flipper.
+
+Essai validé le 15/12/2026 sur le Flipper Zero de Frederic (firmware Momentum, hackrf-spectra
+0.8.4, Windows) : niveau (RSSI) et décodage d'une télécommande Nice FloR-S 52bit à 433,92 MHz.

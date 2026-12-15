@@ -154,3 +154,13 @@ def test_momentum_startup_lines_and_colours_are_hidden():
     clock.t += 0.5
     rec._flush_packet()
     assert [p.text for p in rec.packets] == ["Princeton 24bit\nKey:0x00ABCD"]
+
+
+def test_repeated_frames_without_silence_are_split():
+    clock = Clock()
+    rec = FlipperReceiver(FakeSerial(), "rx", 433.92e6, clock=clock)
+    frame = "Nice FloR-S 52bit\r\nKey:0x287228A2A9571\r\nSn:1DC6387 Cnt:19F9 Btn:02\r\n"
+    rec.feed(frame + frame)
+    clock.t += 0.5
+    rec._flush_packet()
+    assert len(rec.packets) == 2 and all(p.text.startswith("Nice FloR-S 52bit") for p in rec.packets)
