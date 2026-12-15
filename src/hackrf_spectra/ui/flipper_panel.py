@@ -184,7 +184,10 @@ class FlipperPanel(QtCore.QObject):
             self.refresh()
             self.receiver.stop()
             self.refresh()
+            error = self.receiver.error
             self.receiver = None
+            # Sans cela, « Balayage en cours… » restait affiché après Arrêter.
+            self.status.setText(error or "Arrêté. Les résultats restent affichés ci-dessous.")
         self._close_port()
         for w in (self.port_box, self.mode_box, self.port_refresh):
             w.setEnabled(True)
