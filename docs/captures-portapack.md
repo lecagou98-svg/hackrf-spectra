@@ -22,10 +22,13 @@ recherche d'émetteurs, le niveau et la forme du signal suffisent.
 
 ### 1. Enregistrer une capture avec le PortaPack
 
-1. Sur le H4M (sans le PC) : **Receive > Capture**.
+1. Sur le H4M (sans le PC), écran d'accueil de Mayhem : icône rouge **Capture**.
 2. Réglez la fréquence sur un émetteur connu, par exemple une radio FM (ex. 100,0 MHz),
-   débit (**Rate**) 500k, format **C16**.
-3. Appuyez sur le bouton d'enregistrement, attendez 10 secondes, puis arrêtez.
+   débit (**Rate**) 500k, format **C16**. Laissez la case **Trim** décochée (elle raccourcit
+   le fichier après l'arrêt).
+3. Touchez le bouton d'enregistrement (sous la ligne Rate / Format), attendez 10 secondes,
+   puis touchez-le de nouveau pour arrêter. Le nom du fichier (`BBD_0001`…) s'affiche à côté.
+   Au-delà de 1250k, Mayhem passe de lui-même en format C8 : le logiciel lit les deux.
 
 ### 2. Copier la capture sur le PC
 
@@ -35,7 +38,7 @@ recherche d'émetteurs, le niveau et la forme du signal suffisent.
 
 ### 3. Mettre à jour le logiciel
 
-Téléchargez le ZIP de la branche (ou de la version principale une fois la PR fusionnée),
+Téléchargez le ZIP de la branche principale **main** (**Code > Download ZIP**),
 décompressez-le dans `C:\hackrf-spectra`, puis dans **radioconda Prompt**, une commande par ligne :
 
 ```bat
@@ -46,10 +49,12 @@ hackrf-spectra
 
 ### 4. Rejouer la capture
 
-1. **Source** : « Capture IQ (carte SD du PortaPack) ».
-2. **Choisir la capture (.C16 / .C8)…** : sélectionnez `C:\captures\BBD_0001.C16`. Le logiciel
+1. Menu **Matériel > Capture IQ du PortaPack (carte SD)…** en haut de la fenêtre (ou, dans
+   le panneau de gauche, **Source** : « Capture IQ (carte SD du PortaPack) », puis le bouton
+   **Choisir la capture (.C16 / .C8)…**).
+2. Dans la fenêtre qui s'ouvre : sélectionnez `C:\captures\BBD_0001.C16`. Le logiciel
    affiche la fréquence, le débit et la durée lus dans le `.TXT`.
-3. **Mode** : « Zoom ». Cliquez sur **Démarrer**.
+3. **Mode** : « Zoom (temps réel, 20 MHz max) ». Cliquez sur **Démarrer**.
 
 ### 5. Ce que vous devez voir
 
