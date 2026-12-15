@@ -9,6 +9,7 @@ from typing import Callable, Optional
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from .. import portable
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
 from ..hw.capture_file import CaptureFileError, CaptureFileSource, open_capture
 from ..hw.audio import AudioFifo, AudioOutput, AudioUnavailable
@@ -58,7 +59,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._source_factory = source_factory or self._default_source_factory
         self._sweep_source_factory = sweep_source_factory or self._default_sweep_factory
         self.sweep_source: Optional[SweepSource] = None
-        self._settings = settings or QtCore.QSettings("hackrf-spectra", "hackrf-spectra")
+        self._settings = settings or portable.make_settings()
         self.source: Optional[Source] = None
         self.capture_path: Optional[str] = None
         self.processor = SpectrumProcessor()

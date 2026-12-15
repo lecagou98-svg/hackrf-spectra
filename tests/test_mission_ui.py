@@ -298,3 +298,39 @@ def test_hardware_menu_needs_a_mission_then_opens_tools(win, tmp_path, monkeypat
     monkeypatch.setattr(win.mission, "_open_coconut", lambda: opened.append("coconut"))
     win.hardware_menu.actions()[1].trigger()
     assert opened == ["coconut"] and not win.mission_dock.isHidden()
+
+
+def test_autonomous_edition_has_no_intelliris(app, tmp_path, monkeypatch):
+    """Édition autonome (sous-traitance) : ni bouton, ni texte, ni fichier exporté ne parle d'Intelliris."""
+    monkeypatch.setenv("HACKRF_SPECTRA_EDITION", "autonome")
+    settings = QtCore.QSettings(str(tmp_path / "s.ini"), QtCore.QSettings.IniFormat)
+    emitters = [SimulatedEmitter(2437e6, -15.0)]
+    w = MainWindow(source_factory=lambda kind: SimulatedSource(emitters=[]), settings=settings,
+                   sweep_source_factory=lambda kind: SimulatedSweepSource(emitters=emitters, realtime=False))
+    try:
+        w.source_box.setCurrentText(SOURCE_SIMULATED)
+        w.mode_box.setCurrentText(MODE_SWEEP)
+        w.sweep.set_range(2400, 2500, 100_000)
+        p = w.mission
+        texts = [b.text() for b in w.findChildren(QtWidgets.QAbstractButton) if b.isVisibleTo(w)]
+        texts += [lab.text() for lab in w.findChildren(QtWidgets.QLabel)]
+        assert not [t for t in texts if "intelliris" in t.lower()]
+        m = p.new_plain("Mission confrère", tmp_path / "missions")
+        p.zone_box.setEditText("Bureau")
+        assert w.start()
+        _pump(w, 1)
+        p.type_box.setCurrentIndex(p.type_box.findData("REFERENCE"))
+        assert p.start_survey() == ""
+        _pump(w, 3)
+        assert p.finish_survey() is not None
+        w.stop()
+        folders = p.export()
+        assert folders[0].name.startswith("export-resultats_") and folders[0].parent == m.folder
+        names = sorted(f.name for f in folders[0].iterdir())
+        assert "synthese-signaux.csv" in names and "manifeste.json" in names
+        assert any(n.endswith(".png") for n in names) and any(n.endswith(".csv") for n in names)
+        for f in folders[0].iterdir():
+            assert b"intelliris" not in f.read_bytes().lower(), f.name
+        assert "intelliris" not in p.export_label.text().lower()
+    finally:
+        w.close()
