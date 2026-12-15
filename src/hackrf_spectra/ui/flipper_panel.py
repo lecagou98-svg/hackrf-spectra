@@ -1,8 +1,9 @@
-"""Panneau « Flipper Zero » : niveau Sub-GHz et décodage par USB, en réception seule.
+"""Panneau « Flipper Zero » : niveau, balayage et décodage Sub-GHz, lecture RFID 125 kHz.
 
 Usage OSE : second récepteur, à déplacer dans la pièce pendant que le HackRF reste en
 place, ou pour identifier une télécommande / un capteur (protocole et identifiant) sur
-433 ou 868 MHz. Les décodages sont notés dans le dossier de mission (``flipper-subghz.csv``).
+433 ou 868 MHz. Les décodages sont notés dans le dossier de mission (``flipper-subghz.csv``),
+le balayage dans ``flipper-balayage.csv`` et les badges lus dans ``flipper-rfid.csv``.
 """
 
 from __future__ import annotations
@@ -16,10 +17,15 @@ from typing import Callable, Optional
 import pyqtgraph as pg
 from PySide6 import QtCore, QtWidgets
 
-from ..hw.flipper import PRESETS_MHZ, FlipperError, FlipperReceiver, frequency_ok, list_flipper_ports, open_serial
+from ..hw.flipper import (PRESETS_MHZ, SWEEP_MHZ, FlipperError, FlipperReceiver, frequency_ok, list_flipper_ports,
+                          open_serial)
 
 LOG_NAME = "flipper-subghz.csv"
-MODES = (("Niveau (RSSI)", "rx_carrier"), ("Décodage télécommandes / capteurs", "rx"))
+SWEEP_LOG_NAME = "flipper-balayage.csv"
+RFID_LOG_NAME = "flipper-rfid.csv"
+MODES = (("Niveau (RSSI)", "rx_carrier"), ("Décodage télécommandes / capteurs", "rx"),
+         ("Balayage Sub-GHz (plusieurs fréquences)", "sweep"), ("Lecture badge RFID 125 kHz", "rfid"))
+SWEEP_COLS = ("Fréquence (MHz)", "Dernier max (dBm)", "Max depuis le début (dBm)", "Heure du max")
 HISTORY_S = 60.0
 
 
@@ -37,6 +43,8 @@ class FlipperPanel(QtCore.QObject):
         self._port = None
         self._t_rssi = 0.0
         self._t_pkt = 0.0
+        self._t_step = 0.0
+        self._sweep_best: dict[int, tuple[float, str]] = {}
         self._t0 = time.monotonic()
         self._hist_t: list[float] = []
         self._hist_v: list[float] = []
@@ -50,7 +58,8 @@ class FlipperPanel(QtCore.QObject):
     def _build(self) -> None:
         form = QtWidgets.QFormLayout(self.widget)
         info = QtWidgets.QLabel("Réception seule : le logiciel n'envoie au Flipper que les commandes "
-                                "« subghz rx_carrier » et « subghz rx ». Fermez qFlipper et l'appli Sub-GHz.")
+                                "« subghz rx_carrier », « subghz rx » et « rfid read » (lecture). "
+                                "Fermez qFlipper et les applis du Flipper.")
         info.setWordWrap(True)
         form.addRow(info)
         self.port_box = QtWidgets.QComboBox()
@@ -85,11 +94,34 @@ class FlipperPanel(QtCore.QObject):
         self.plot.setYRange(-110, -20)
         self.curve = self.plot.plot([], [], pen=pg.mkPen("#4fc3f7", width=2))
         form.addRow(self.plot)
+        self.sweep_table = QtWidgets.QTableWidget(0, len(SWEEP_COLS))
+        self.sweep_table.setHorizontalHeaderLabels(SWEEP_COLS)
+        self.sweep_table.horizontalHeader().setStretchLastSection(True)
+        self.sweep_table.verticalHeader().setVisible(False)
+        self.sweep_table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
+        self.sweep_table.setMinimumHeight(200)
+        self.sweep_table.setVisible(False)
+        form.addRow(self.sweep_table)
         self.packet_list = QtWidgets.QListWidget()
         self.packet_list.setMinimumHeight(110)
         form.addRow(self.packet_list)
         self.port_refresh.clicked.connect(self.refresh_ports)
         self.start_button.toggled.connect(self._on_toggled)
+        self.mode_box.currentIndexChanged.connect(self._on_mode)
+
+    def _on_mode(self) -> None:
+        mode = self.mode_box.currentData()
+        self.freq_box.setEnabled(mode in ("rx_carrier", "rx"))
+        self.sweep_table.setVisible(mode == "sweep")
+        self.plot.setVisible(mode != "rfid")
+        if mode == "sweep":
+            self.status.setText("Balayage de " + ", ".join(f"{f:g}" for f in SWEEP_MHZ).replace(".", ",")
+                                + " MHz, environ 1 s par fréquence. Mode Debug du Flipper nécessaire.")
+        elif mode == "rfid":
+            self.status.setText("Posez le badge ou l'étiquette contre le dos du Flipper. Le Flipper l'alimente "
+                                "par un champ 125 kHz de quelques centimètres pour le lire ; rien n'est écrit.")
+        else:
+            self.status.setText("")
 
     # -- ports ---------------------------------------------------------------------------
     def refresh_ports(self) -> None:
@@ -118,12 +150,13 @@ class FlipperPanel(QtCore.QObject):
         port = self.port_box.currentData()
         if not port:
             return "Aucun Flipper sélectionné."
-        hz = self.frequency_hz()
-        if not frequency_ok(hz):
+        mode = self.mode_box.currentData()
+        hz = self.frequency_hz() if mode in ("rx_carrier", "rx") else 0.0
+        if mode in ("rx_carrier", "rx") and not frequency_ok(hz):
             return "Fréquence hors des bandes du Flipper (300–348, 387–464, 779–928 MHz)."
         try:
             self._port = self._port_factory(port)
-            self.receiver = FlipperReceiver(self._port, self.mode_box.currentData(), hz)
+            self.receiver = FlipperReceiver(self._port, mode, hz)
             self.receiver.start()
         except FlipperError as exc:
             self._close_port()
@@ -131,10 +164,17 @@ class FlipperPanel(QtCore.QObject):
             return str(exc)
         self._hist_t, self._hist_v = [], []
         self._t0 = time.monotonic()
-        self._t_rssi = self._t_pkt = 0.0
+        self._t_rssi = self._t_pkt = self._t_step = 0.0
+        self._sweep_best = {}
+        self.sweep_table.setRowCount(0)
         for w in (self.port_box, self.mode_box, self.freq_box, self.port_refresh):
             w.setEnabled(False)
-        self.status.setText(f"Réception sur {hz / 1e6:.3f} MHz.".replace(".", ",", 1))
+        if mode == "sweep":
+            self.status.setText("Balayage en cours…")
+        elif mode == "rfid":
+            self.status.setText("Lecture RFID en cours : posez le badge contre le dos du Flipper.")
+        else:
+            self.status.setText(f"Réception sur {hz / 1e6:.3f} MHz.".replace(".", ",", 1))
         self._timer.start()
         return ""
 
@@ -146,8 +186,9 @@ class FlipperPanel(QtCore.QObject):
             self.refresh()
             self.receiver = None
         self._close_port()
-        for w in (self.port_box, self.mode_box, self.freq_box, self.port_refresh):
+        for w in (self.port_box, self.mode_box, self.port_refresh):
             w.setEnabled(True)
+        self.freq_box.setEnabled(self.mode_box.currentData() in ("rx_carrier", "rx"))
         self.start_button.blockSignals(True)
         self.start_button.setChecked(False)
         self.start_button.blockSignals(False)
@@ -191,15 +232,66 @@ class FlipperPanel(QtCore.QObject):
         for pkt in rec.packets_since(self._t_pkt):
             self._t_pkt = pkt.t
             when = _dt.datetime.now().strftime("%H:%M:%S")
-            item = QtWidgets.QListWidgetItem(f"{when} · {pkt.text.replace(chr(10), ' · ')}")
+            prefix = "Badge 125 kHz : " if rec.mode == "rfid" else ""
+            item = QtWidgets.QListWidgetItem(f"{when} · {prefix}{pkt.text.replace(chr(10), ' · ')}")
             self.packet_list.insertItem(0, item)
-            self._log(pkt)
+            self._log(pkt, rec.mode)
+        for step in rec.steps_since(self._t_step):
+            self._t_step = step.t
+            self._show_step(step)
+            self._log_step(step)
         if rec.error:
             self.status.setText(rec.error)
 
-    def _log(self, pkt) -> None:
+    def _show_step(self, step) -> None:
+        mhz = f"{step.frequency_hz / 1e6:.3f}".replace(".", ",")
+        rows = {self.sweep_table.item(r, 0).text(): r for r in range(self.sweep_table.rowCount())}
+        r = rows.get(mhz)
+        if r is None:
+            r = self.sweep_table.rowCount()
+            self.sweep_table.insertRow(r)
+            self.sweep_table.setItem(r, 0, QtWidgets.QTableWidgetItem(mhz))
+        last = "—" if step.max_dbm is None else f"{step.max_dbm:.1f}".replace(".", ",")
+        self.sweep_table.setItem(r, 1, QtWidgets.QTableWidgetItem(last))
+        if step.max_dbm is not None:
+            best = self._sweep_best.get(step.frequency_hz)
+            if best is None or step.max_dbm > best[0]:
+                self._sweep_best[step.frequency_hz] = (step.max_dbm, _dt.datetime.now().strftime("%H:%M:%S"))
+        best = self._sweep_best.get(step.frequency_hz)
+        if best is not None:
+            self.sweep_table.setItem(r, 2, QtWidgets.QTableWidgetItem(f"{best[0]:.1f}".replace(".", ",")))
+            self.sweep_table.setItem(r, 3, QtWidgets.QTableWidgetItem(best[1]))
+        self.level_label.setText(f"{last} dBm à {mhz} MHz")
+
+    def _log_step(self, step) -> None:
+        folder, zone = self._mission_info()
+        if folder is None or step.max_dbm is None:
+            return
+        path = Path(folder) / SWEEP_LOG_NAME
+        new = not path.exists()
+        with open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+            w = csv.writer(f, delimiter=";")
+            if new:
+                w.writerow(["Date et heure", "Zone", "Fréquence (MHz)", "Niveau max (dBm)", "Niveau moyen (dBm)",
+                            "Mesures"])
+            w.writerow([_dt.datetime.now().astimezone().isoformat(timespec="seconds"), zone,
+                        f"{step.frequency_hz / 1e6:.3f}".replace(".", ","),
+                        f"{step.max_dbm:.1f}".replace(".", ","), f"{step.mean_dbm:.1f}".replace(".", ","),
+                        step.samples])
+
+    def _log(self, pkt, mode: str = "rx") -> None:
         folder, zone = self._mission_info()
         if folder is None:
+            return
+        if mode == "rfid":
+            path = Path(folder) / RFID_LOG_NAME
+            new = not path.exists()
+            with open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+                w = csv.writer(f, delimiter=";")
+                if new:
+                    w.writerow(["Date et heure", "Zone", "Protocole et identifiant", "Détail"])
+                w.writerow([_dt.datetime.now().astimezone().isoformat(timespec="seconds"), zone, pkt.protocol,
+                            " | ".join(pkt.text.splitlines()[1:])])
             return
         path = Path(folder) / LOG_NAME
         new = not path.exists()
