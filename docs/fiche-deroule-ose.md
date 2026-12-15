@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 5, décembre 2026, pour HackRF Spectra v0.9.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 6, décembre 2026, pour HackRF Spectra v0.9.2 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne.
 
 Cette fiche dit **quoi faire, dans quel ordre, sur quelles fréquences et avec quels réglages**.
@@ -451,7 +451,7 @@ de la réception.
 | WiFi Pineapple Mark VII (9.1) | Réseaux et appareils Wi-Fi 2,4 et 5 GHz | **Oui** (son Wi-Fi d'administration) | Juste **après** le relevé HackRF | **Oui** |
 | Flipper Zero (9.2) | Niveau, décodage et balayage Sub-GHz (300–348, 387–464, 779–928 MHz) ; badges 125 kHz | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (Sub-GHz, v0.8.5 et v0.9.0) ; badges à confirmer (non essayé, faute de badge 125 kHz) |
 | WiFi Coconut (9.3) | Appareils Wi-Fi 2,4 GHz, 14 canaux à la fois | Non (écoute passive) | **Pendant** le relevé | Pas encore |
-| M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | En cours de diagnostic |
+| M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | **Oui** (15/12/2026, v0.9.2) |
 | Téléphone avec WiGLE (9.5) | Wi-Fi et Bluetooth vus par le téléphone | **Oui** (le téléphone émet) | Juste **après** le relevé HackRF | Pas encore |
 | PortaPack seul, appli Capture (9.6) | Enregistrement d'un signal sur la carte SD, relu au bureau | Non | Sur le terrain sans PC, puis au bureau | Pas encore |
 
@@ -762,9 +762,9 @@ est publique ou aléatoire. Avec le firmware fourni, il n'émet rien : il peut t
 Bluetooth « classique », ni la 4G. N'utilisez pas Marauder pour cet usage (il contient des
 fonctions d'attaque).
 
-**Essai sur le vrai matériel : en cours de diagnostic.** Au premier essai, le moniteur série
-affichait des carrés illisibles et hackrf-spectra ne recevait rien. Suivez le test minimal
-« bonjour » (partie B) avant le firmware complet.
+**Essayé sur le vrai matériel** (15/12/2026, hackrf-spectra 0.9.2, esp32 3.3.13, port COM6) :
+6 appareils importés dans la zone « chambre 2 ». Le test minimal « bonjour » (partie B) reste
+utile pour diagnostiquer un boîtier ou un PC qui ne répond pas.
 
 #### A. Installer Arduino IDE et le paquet ESP32 (une fois)
 
@@ -823,7 +823,7 @@ void loop() {
 | Ce que vous voyez | Ce que cela veut dire |
 | --- | --- |
 | « bonjour » chaque seconde | Pilote, câble, carte et port sont bons : passez à la partie C |
-| Des carrés ou caractères illisibles | Vitesse du moniteur différente de 115200 (en bas à droite), ou quelques caractères au redémarrage du boîtier (normal s'ils s'arrêtent) |
+| Des carrés ou caractères illisibles | Vitesse du moniteur différente de 115200 (en bas à droite), carte autre que M5StickCPlus, ou quelques caractères au redémarrage du boîtier (normal s'ils s'arrêtent) |
 | Rien du tout | Mauvais port, ou le croquis n'a pas été téléversé (« Done uploading » absent) |
 | Échec du téléversement | Port occupé (moniteur série ou hackrf-spectra ouvert) ; essayez **Tools > Upload Speed > 115200** puis **Upload** |
 
@@ -832,10 +832,25 @@ void loop() {
 1. **File > Open** : `C:\hackrf-spectra\firmware\m5stick-scanner\m5stick-scanner.ino`.
 2. Vérifiez **Tools > Board** = **M5StickCPlus** et **Tools > Port** = le port du boîtier.
 3. **Upload** (la flèche), attendez « **Done uploading** ».
-4. **Tools > Serial Monitor**, **115200 baud** : une ligne
-   `{"format":"hackrf-spectra-scanner",…}` au démarrage, puis des lignes `{"type":"wifi",…}`,
-   `{"type":"ble",…}` et `{"type":"cycle",…}` toutes les 8 secondes environ. La LED rouge
-   clignote à chaque cycle ; l'écran reste éteint (c'est normal).
+4. **Tools > Serial Monitor**, **115200 baud**, puis appuyez une fois sur le bouton du côté
+   gauche du boîtier pour revoir le démarrage. Vous devez lire :
+
+```
+m5stick-scanner : demarrage
+m5stick-scanner : cause du dernier redemarrage = mise sous tension
+m5stick-scanner : memoire libre = ... octets
+m5stick-scanner : Wi-Fi pret (scan passif)
+m5stick-scanner : Bluetooth pret (scan passif)
+m5stick-scanner : memoire libre = ... octets
+m5stick-scanner : pret, premier cycle Wi-Fi puis BLE (environ 8 s)
+{"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}
+```
+
+   puis des lignes `{"type":"wifi",…}`, `{"type":"ble",…}` et `{"type":"cycle",…}` toutes les
+   8 secondes environ. **L'écran et la LED restent éteints** : l'activité ne se voit que dans
+   le moniteur série et dans la fenêtre du logiciel. Si les lignes « demarrage » reviennent
+   sans cesse, le boîtier redémarre en boucle : la ligne « cause du dernier redemarrage » dit
+   pourquoi ; notez-la.
 5. **Fermez le moniteur série, puis fermez Arduino IDE** : sinon hackrf-spectra ne peut pas
    ouvrir le port.
 
@@ -847,8 +862,9 @@ Plus sur docs.m5stack.com.
 1. Mission ouverte, zone choisie. Menu **Matériel > Scanner M5StickC Plus en direct…**.
 2. Choisissez le port (**Rechercher** si la liste est vide), vérifiez la zone,
    **Démarrer l'écoute**.
-3. Lancez en même temps le relevé HackRF. Un cycle dure environ 8 s ; la LED rouge clignote à
-   chaque cycle ; la liste se remplit (type, MAC, fabricant ou nature de l'adresse, nom, niveau).
+3. Lancez en même temps le relevé HackRF. Un cycle dure environ 8 s ; l'écran et la LED du
+   boîtier restent éteints : l'activité se voit dans la fenêtre du logiciel, dont la liste se
+   remplit (type, MAC, fabricant ou nature de l'adresse, nom, niveau).
 4. À la fin du relevé : **Arrêter et importer**, puis **Fermer**. Le journal
    `m5stick_….jsonl` est rangé dans `inventaire/`.
 5. Cliquez sur le relevé : les appareils présents s'affichent. Liste blanche comme en 9.1.
