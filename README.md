@@ -240,6 +240,8 @@ MAC privées signalées. Lecture seule : rien n'est émis. Voir
 [docs/inventaire-appareils.md](docs/inventaire-appareils.md) (limites et procédure d'essai).
 Le Pineapple peut aussi être interrogé en direct (scan Recon lancé depuis le logiciel) :
 [docs/pineapple-direct.md](docs/pineapple-direct.md).
+Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
+[docs/coconut-direct.md](docs/coconut-direct.md).
 
 Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
 en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).
