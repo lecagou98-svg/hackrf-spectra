@@ -30,7 +30,10 @@ PRESETS_MHZ = (315.0, 433.92, 868.35, 915.0)
 ETX = b"\x03"
 _ALLOWED = re.compile(r"^subghz (rx_carrier|rx) \d{9}( 0)?$")
 _RSSI = re.compile(r"RSSI:\s*(-?\d+(?:\.\d+)?)\s*dbm", re.IGNORECASE)
-_NOISE_LINES = re.compile(r"^(Listening at frequency|Receiving at frequency|Press CTRL\+C|Packets received|>:|\.+$)",
+# Codes couleur du terminal (ex. « \x1b[0;32mOK\x1b[0m » dans les messages de démarrage de Momentum).
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# Messages du firmware qui ne sont pas des décodages (subghz_cli.c).
+_NOISE_LINES = re.compile(r"^(Load_keystore|Listening at|Receiving at frequency|Press CTRL\+C|Packets received|>:|\.+$)",
                           re.IGNORECASE)
 PACKET_GAP_S = 0.15
 
@@ -170,13 +173,17 @@ class FlipperReceiver:
         *lines, self._buf = re.split(r"\r\n|\r|\n", self._buf)
         now = self.clock()
         for line in lines:
+            line = _ANSI.sub("", line)
             m = _RSSI.search(line)
             if m:
                 with self._lock:
                     self.rssi.append((now, float(m.group(1))))
                     del self.rssi[:-2000]
                 continue
-            stripped = line.strip()
+            # Le firmware écrit un « . » à chaque remise à zéro du décodeur, sans retour à la ligne.
+            stripped = line.strip().lstrip(".").strip()
+            if stripped.startswith(">:"):
+                stripped = stripped[2:].strip()
             if stripped.startswith("Frequency must be"):
                 self.error = "Fréquence refusée par le Flipper."
                 continue

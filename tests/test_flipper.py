@@ -137,3 +137,20 @@ def test_panel_with_fake_flipper(tmp_path):
     assert "Bureau" in log and "Princeton 24bit" in log and "433,920" in log
     panel.stop()
     assert port.closed and port.written[-1] == ETX and panel.freq_box.isEnabled()
+
+
+def test_momentum_startup_lines_and_colours_are_hidden():
+    clock = Clock()
+    rec = FlipperReceiver(FakeSerial(), "rx", 433.92e6, clock=clock)
+    rec.feed("Load_keystore keeloq_mfcodes \x1b[0;32mOK\x1b[0m\r\n"
+             "Load_keystore keeloq_mfcodes_user \x1b[0;33mAbsent\x1b[0m\r\n"
+             "Listening at frequency: 433920000 device: 0. Press CTRL+C to stop\r\n")
+    clock.t += 0.5
+    rec._flush_packet()
+    assert rec.packets == [] and rec.error == ""
+    rec.feed("...Princeton 24bit\r\nKey:0x00ABCD\r\n")
+    clock.t += 0.5
+    rec.feed("\r\nPackets received \x1b[0;32m1\x1b[0m\r\n")
+    clock.t += 0.5
+    rec._flush_packet()
+    assert [p.text for p in rec.packets] == ["Princeton 24bit\nKey:0x00ABCD"]
