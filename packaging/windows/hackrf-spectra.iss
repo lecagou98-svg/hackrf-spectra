@@ -1,6 +1,6 @@
 ; Installateur Windows de HackRF Spectra (Inno Setup 6).
 ; Compilé par .github/workflows/distribution.yml après packaging/construire.py :
-;   ISCC /DEdition=complete /DVersion=0.10.0 /DDist=<racine>\dist packaging\windows\hackrf-spectra.iss
+;   ISCC /DEdition=complete /DVersion=0.12.0 /DDist=<racine>\dist packaging\windows\hackrf-spectra.iss
 ; Les deux éditions s'installent côte à côte (identifiants et dossiers différents).
 
 #ifndef Edition
@@ -28,7 +28,7 @@ AppId={#AppId}
 AppName={#AppName}
 AppVersion={#Version}
 AppPublisher=HackRF Spectra
-AppComments=Analyseur de spectre pour HackRF One (réception seule)
+AppComments=Analyseur de spectre pour HackRF One
 DefaultDirName={autopf}\{#DirName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

@@ -35,4 +35,5 @@ En cas de problème : double-cliquez sur Diagnostic.bat et gardez diagnostic.txt
 
 Licences : HackRF Spectra GPL-3.0-or-later (HackRF-Spectra\LICENSE.txt), libhackrf
 GPL-2.0-or-later (https://github.com/greatscottgadgets/hackrf), Zadig GPL-3.0
-(https://github.com/pbatard/libwdi). Le logiciel ne fait que recevoir : il n'émet jamais.
+(https://github.com/pbatard/libwdi). 
+Il reçoit ; il n'émet que la porteuse de réveil du menu Stimulation, dans les bandes libres.

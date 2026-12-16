@@ -1,6 +1,6 @@
 # Fiche d'installation de HackRF Spectra et de la clé USB chiffrée
 
-Version 1, décembre 2026, pour HackRF Spectra v0.10.0. Document à imprimer.
+Version 1, décembre 2026, pour HackRF Spectra v0.12.0. Document à imprimer.
 
 Cette fiche remplace l'installation par radioconda et « Download ZIP » : le logiciel est
 livré prêt à lancer, avec libhackrf et Zadig. Les textes entre « » sont ceux des boutons
@@ -169,4 +169,5 @@ sa première ligne.
   est créée en poussant une étiquette `vX.Y.Z` sur le dépôt.
 - Licences : HackRF Spectra GPL-3.0-or-later, libhackrf GPL-2.0-or-later
   (github.com/greatscottgadgets/hackrf), Zadig GPL-3.0 (github.com/pbatard/libwdi).
-- Le logiciel ne fait que recevoir : il n'émet jamais.
+- Le logiciel reçoit ; il n'émet que la porteuse de réveil du menu Stimulation, dans les
+  bandes libres.
