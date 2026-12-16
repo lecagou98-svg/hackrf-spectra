@@ -99,8 +99,8 @@ class ListenPanel(QtCore.QObject):
         self.volume_slider.setValue(30)
         form.addRow("Volume", self.volume_slider)
         self.beep_check = QtWidgets.QCheckBox("Bip de niveau")
-        self.beep_check.setToolTip("Remplace le son par un bip dont la hauteur monte (400 à 2600 Hz)\n"
-                                   "avec le niveau au-dessus du seuil : localiser sans regarder l'écran\n"
+        self.beep_check.setToolTip("Remplace le son par des bips dont la hauteur (400 à 2600 Hz) et la cadence\n"
+                                   "montent avec le niveau au-dessus du seuil : localiser sans regarder l'écran\n"
                                    "et sans écouter le signal (comme l'application Level).")
         self.beep_spin = QtWidgets.QDoubleSpinBox()
         self.beep_spin.setRange(-140, 0)

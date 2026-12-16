@@ -273,6 +273,13 @@ Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
 Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
 en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).
 
+### Mode localisation (jauge et bip)
+
+Menu **Matériel > Mode localisation** (Ctrl+L) : grande jauge, tendance et bip dont la
+hauteur et la cadence montent avec le niveau, pour repérer un émetteur à l'antenne en se
+déplaçant. Sources : fréquence d'écoute du HackRF, appareil Wi-Fi/BLE vu par le M5StickC
+Plus, point d'accès vu par le Pineapple. Voir [docs/mode-localisation.md](docs/mode-localisation.md).
+
 ### Chronologie par pièce et alertes
 
 Le panneau « Chronologie par pièce » (onglet à côté de Mission OSE, menu Affichage) réunit
