@@ -23,6 +23,7 @@ from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
 from .timeline_panel import TimelinePanel
 from .spectrum_view import SpectrumView
+from .stimulation_dialog import StimulationDialog
 from .sweep_panel import SweepPanel
 
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
@@ -338,6 +339,7 @@ class MainWindow(QtWidgets.QMainWindow):
         loc = self.hardware_menu.addAction("Mode localisation (jauge et bip)…")
         loc.setShortcut(QtGui.QKeySequence("Ctrl+L"))
         loc.triggered.connect(self.open_locator)
+        self._build_stimulation_menu()
         self._build_help_menu()
 
     def open_locator(self):
@@ -365,6 +367,35 @@ class MainWindow(QtWidgets.QMainWindow):
     def _locator_enable_hackrf(self) -> None:
         self.mode_box.setCurrentText(MODE_ZOOM)
         self.listen.enable_check.setChecked(True)
+
+    def _build_stimulation_menu(self) -> None:
+        """Menu « Stimulation » : son pour les micros VOX, porteuse courte dans les bandes libres."""
+        self.stimulation: Optional[StimulationDialog] = None
+        self.stimulation_menu = self.menuBar().addMenu("Stimulation")
+        audio = self.stimulation_menu.addAction("Stimulation acoustique (micros VOX)…")
+        audio.triggered.connect(lambda: self.show_stimulation(0))
+        carrier = self.stimulation_menu.addAction("Porteuse de réveil HackRF (bandes libres)…")
+        carrier.triggered.connect(lambda: self.show_stimulation(1))
+
+    def show_stimulation(self, tab: int = 0) -> StimulationDialog:
+        if self.stimulation is None:
+            def mission_info():
+                m = self.mission.mission
+                return (m.folder if m is not None else None), self.mission.zone_box.currentText().strip()
+
+            def set_running(on: bool) -> bool:
+                if on != self.running:
+                    self.start_button.setChecked(on)
+                return self.running == on
+
+            self.stimulation = StimulationDialog(
+                self, mission_info=mission_info, is_running=lambda: self.running, set_running=set_running,
+                is_simulated=lambda: self.source_box.currentText() == SOURCE_SIMULATED,
+                settings=self._settings)
+        self.stimulation.tabs.setCurrentIndex(tab)
+        self.stimulation.show()
+        self.stimulation.raise_()
+        return self.stimulation
 
     def _build_help_menu(self) -> None:
         """Menu « Aide » : la fiche de déroulé OSE embarquée, lisible sans Internet."""
@@ -395,7 +426,8 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.about(
             self, "À propos de HackRF Spectra",
             f"HackRF Spectra {__version__}\n"
-            "Analyseur de spectre pour HackRF One, en réception seule.\n"
+            "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que la porteuse\n"
+            "de réveil du menu Stimulation, dans les bandes libres.\n"
             "Licence GPL-3.0-or-later.\n\n"
             "Fiche de déroulé OSE : " + (str(path) if path else "introuvable"))
 
@@ -955,6 +987,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.locator.shutdown()
         self.mission.shutdown()
         self.flipper.shutdown()
+        if self.stimulation is not None:
+            self.stimulation.shutdown()
         self.timeline.shutdown()
         self.sweep.shutdown()
         self.stop()

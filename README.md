@@ -95,7 +95,10 @@ Mission OSE (panneau de droite, relevés en mode balayage) :
 Arrêter la réception (ou passer en mode zoom) termine le relevé en cours : ce qui a été
 reçu est enregistré.
 
-Le logiciel ne fait que recevoir : il n'émet jamais.
+Le logiciel reçoit. Il n'émet que si vous le demandez dans le menu « Stimulation »
+(porteuse de réveil) : une raie très faible (ampli RF coupé, −13 dBm au plus), quelques
+secondes, et seulement dans les bandes libres (433, 434, 868–870 MHz, 2,4 GHz) avec le
+temps d'émission par heure autorisé par l'Arcep. Voir [`docs/stimulation.md`](docs/stimulation.md).
 
 Fiche de terrain imprimable (déroulé d'une mission, bandes et réglages par type d'appareil) :
 [`docs/fiche-deroule-ose.md`](docs/fiche-deroule-ose.md), en PDF : `docs/fiche-deroule-ose.pdf`.
@@ -165,6 +168,19 @@ hackrf-spectra --simulation
 Le panneau « Flipper Zero (Sub-GHz) » lit le niveau, les décodages et un balayage de
 fréquences Sub-GHz du Flipper branché en USB, ainsi que les badges RFID 125 kHz
 (`pip install pyserial` une fois). Voir [docs/flipper-zero.md](docs/flipper-zero.md).
+
+## Stimulation : réveiller les objets dormants
+
+Menu « Stimulation » :
+- **Stimulation acoustique (micros VOX)** : le PC joue un brouhaha de parole, une tonalité,
+  une sirène 300–3400 Hz, du bruit rose ou un fichier WAV, en continu ou par salves, pendant
+  que le balayage tourne. Fonctionne en même temps que la réception.
+- **Porteuse de réveil HackRF (bandes libres)** : désactivée tant que la case
+  d'avertissement n'est pas cochée. Le HackRF ne reçoit pas pendant qu'il émet : le logiciel
+  arrête la réception, émet, puis la relance.
+
+Chaque stimulation est notée dans `stimulations.csv` du dossier de mission. Procédure et
+sources réglementaires : [`docs/stimulation.md`](docs/stimulation.md).
 
 ## Développement
 
