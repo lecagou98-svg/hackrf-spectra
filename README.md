@@ -95,7 +95,10 @@ Mission OSE (panneau de droite, relevés en mode balayage) :
 Arrêter la réception (ou passer en mode zoom) termine le relevé en cours : ce qui a été
 reçu est enregistré.
 
-Le logiciel ne fait que recevoir : il n'émet jamais.
+Le logiciel reçoit. Il n'émet que si vous le demandez dans le menu « Stimulation »
+(porteuse de réveil) : une raie très faible (ampli RF coupé, −13 dBm au plus), quelques
+secondes, et seulement dans les bandes libres (433, 434, 868–870 MHz, 2,4 GHz) avec le
+temps d'émission par heure autorisé par l'Arcep. Voir [`docs/stimulation.md`](docs/stimulation.md).
 
 Fiche de terrain imprimable (déroulé d'une mission, bandes et réglages par type d'appareil) :
 [`docs/fiche-deroule-ose.md`](docs/fiche-deroule-ose.md), en PDF : `docs/fiche-deroule-ose.pdf`.
@@ -112,7 +115,22 @@ python tools/make_fiche_pdf.py
 Les tests (`tests/test_fiche.py`) échouent si le PDF ne correspond plus au Markdown ou si
 l'en-tête ne cite pas la version du logiciel.
 
-## Installation sous Ubuntu (22.04 ou plus récent)
+## Installation simple : installateur, clé USB portable (recommandé)
+
+Depuis la v0.12, chaque version publiée (page **Releases** du dépôt) contient, en édition
+complète et en édition autonome (missions en sous-traitance, sans Intelliris) :
+
+- un **installateur Windows** (`…-windows-installateur.exe`, Zadig inclus) ;
+- une **version portable** pour clé USB chiffrée BitLocker To Go (`…-windows-portable.zip`,
+  `…-linux-x86_64-portable.tar.gz`) : réglages et missions restent sur la clé ;
+- aucun besoin de radioconda : Python, Qt et libhackrf sont inclus.
+
+Procédure pas à pas et commandes : [`docs/fiche-installation-cle.md`](docs/fiche-installation-cle.md)
+(PDF : `docs/fiche-installation-cle.pdf`). Vérification : `hackrf-spectra --diagnostic`.
+Construction : `packaging/construire.py`, lancé par le workflow « Distribution » ; une
+étiquette `vX.Y.Z` poussée crée la Release.
+
+## Installation sous Ubuntu depuis le code (22.04 ou plus récent)
 
 ```bash
 sudo apt install hackrf libportaudio2 python3-venv pipx
@@ -123,7 +141,7 @@ hackrf-spectra
 `hackrf_info` (installé avec le paquet `hackrf`) permet de vérifier que le HackRF est
 bien détecté.
 
-## Installation sous Windows 10/11
+## Installation sous Windows 10/11 depuis le code (radioconda)
 
 1. Installez le pilote WinUSB pour le HackRF avec [Zadig](https://zadig.akeo.ie/)
    (une seule fois) : Options > List All Devices, choisissez « HackRF One », pilote
@@ -146,8 +164,6 @@ bien détecté.
    libhackrf. Ailleurs, indiquez le chemin complet de la DLL dans la variable
    `HACKRF_SPECTRA_LIBHACKRF`.
 
-Un exécutable Windows autonome (DLL incluses) est prévu dans une étape suivante.
-
 ## Relire une capture du PortaPack
 
 Les fichiers `BBD_xxxx.C16` / `.C8` (avec leur `.TXT`) enregistrés par l'appli Capture du
@@ -165,6 +181,19 @@ hackrf-spectra --simulation
 Le panneau « Flipper Zero (Sub-GHz) » lit le niveau, les décodages et un balayage de
 fréquences Sub-GHz du Flipper branché en USB, ainsi que les badges RFID 125 kHz
 (`pip install pyserial` une fois). Voir [docs/flipper-zero.md](docs/flipper-zero.md).
+
+## Stimulation : réveiller les objets dormants
+
+Menu « Stimulation » :
+- **Stimulation acoustique (micros VOX)** : le PC joue un brouhaha de parole, une tonalité,
+  une sirène 300–3400 Hz, du bruit rose ou un fichier WAV, en continu ou par salves, pendant
+  que le balayage tourne. Fonctionne en même temps que la réception.
+- **Porteuse de réveil HackRF (bandes libres)** : désactivée tant que la case
+  d'avertissement n'est pas cochée. Le HackRF ne reçoit pas pendant qu'il émet : le logiciel
+  arrête la réception, émet, puis la relance.
+
+Chaque stimulation est notée dans `stimulations.csv` du dossier de mission. Procédure et
+sources réglementaires : [`docs/stimulation.md`](docs/stimulation.md).
 
 ## Développement
 

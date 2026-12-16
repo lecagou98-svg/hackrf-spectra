@@ -1,0 +1,39 @@
+﻿HackRF Spectra - version portable (clé USB)
+============================================
+
+Contenu de la clé
+-----------------
+  HackRF-Spectra\              le programme (rien à installer sur le PC)
+  Missions\                    dossiers de mission (proposé par défaut par le logiciel)
+  Outils\zadig-2.9.exe         pilote USB du HackRF pour Windows (une fois par PC)
+  Outils\hackrf\               hackrf_info.exe et hackrf_sweep.exe (contrôle, relevés)
+  Lancer HackRF Spectra.bat    démarre le logiciel (Windows)
+  Diagnostic.bat               vérifie tout et ouvre le rapport diagnostic.txt (Windows)
+  lancer-hackrf-spectra.sh     démarre le logiciel (Ubuntu)
+  diagnostic.sh                vérifie tout (Ubuntu)
+  installer-ubuntu.sh          installe le logiciel sur un PC Ubuntu
+  fiche-installation-cle.pdf   procédure complète, à imprimer
+
+(Selon le système, seuls les fichiers Windows ou Ubuntu sont présents.)
+
+Mode portable
+-------------
+Le fichier HackRF-Spectra\portable.ini garde les réglages sur la clé : rien n'est écrit
+dans le registre ni dans le profil du PC. Les missions vont dans Missions\. Si vous
+supprimez portable.ini, le logiciel se comporte comme une version installée.
+
+Premier usage sur un PC Windows
+-------------------------------
+1. Branchez le HackRF (PortaPack en mode HackRF).
+2. Lancez Outils\zadig-2.9.exe (droits administrateur) : Options > List All Devices,
+   choisissez « HackRF One », pilote WinUSB, « Install Driver ». Une fois par PC.
+3. Double-cliquez sur « Lancer HackRF Spectra.bat ».
+Si Windows affiche « Windows a protégé votre ordinateur » : « Informations
+complémentaires », puis « Exécuter quand même » (programme non signé).
+
+En cas de problème : double-cliquez sur Diagnostic.bat et gardez diagnostic.txt.
+
+Licences : HackRF Spectra GPL-3.0-or-later (HackRF-Spectra\LICENSE.txt), libhackrf
+GPL-2.0-or-later (https://github.com/greatscottgadgets/hackrf), Zadig GPL-3.0
+(https://github.com/pbatard/libwdi). 
+Il reçoit ; il n'émet que la porteuse de réveil du menu Stimulation, dans les bandes libres.

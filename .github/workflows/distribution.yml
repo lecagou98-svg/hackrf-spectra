@@ -1,0 +1,164 @@
+name: Distribution
+
+# Construit l'exécutable autonome (Windows, Ubuntu), l'installateur Windows et les
+# versions portables pour clé USB, en édition complète et autonome.
+# - pull request touchant la distribution : construction + essais, fichiers gardés 3 jours
+#   dans l'onglet Actions (section « Artifacts » de l'exécution) ;
+# - étiquette vX.Y.Z poussée : mêmes fichiers attachés à une « Release » GitHub ;
+# - lancement à la main (Actions > Distribution > Run workflow) : comme une pull request.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "packaging/**"
+      - ".github/workflows/distribution.yml"
+      - "src/hackrf_spectra/portable.py"
+      - "src/hackrf_spectra/edition.py"
+      - "src/hackrf_spectra/diagnostic.py"
+      - "src/hackrf_spectra/app.py"
+      - "pyproject.toml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZADIG_URL: https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: libhackrf et outils hackrf (conda-forge, comme radioconda)
+        shell: pwsh
+        run: |
+          & "$env:CONDA\Scripts\conda.exe" create -p C:\hrf -c conda-forge --override-channels -y hackrf
+          Get-ChildItem C:\hrf\Library\bin\*hackrf*, C:\hrf\Library\bin\libusb* | Select-Object Name, Length
+      - name: Zadig
+        shell: pwsh
+        run: |
+          Invoke-WebRequest -Uri $env:ZADIG_URL -OutFile zadig-2.9.exe
+          Get-FileHash zadig-2.9.exe -Algorithm SHA256
+          $sig = Get-AuthenticodeSignature zadig-2.9.exe
+          "Signature : $($sig.Status) $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne "Valid") { throw "signature de Zadig invalide" }
+      - name: Construction
+        run: |
+          python -m pip install . pyinstaller pefile
+          python packaging/construire.py --libdir C:\hrf\Library\bin --zadig zadig-2.9.exe
+      - name: Essais de l'exécutable (diagnostic, fenêtre en simulation)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          foreach ($ed in "complete", "autonome") {
+            $exe = "dist\$ed\app\hackrf-spectra.exe"
+            $p = Start-Process $exe -ArgumentList "--diagnostic", "$PWD\diag-$ed.txt", "--sans-materiel" -Wait -PassThru
+            Get-Content "diag-$ed.txt"
+            if ($p.ExitCode -ne 0) { throw "diagnostic $ed : code $($p.ExitCode)" }
+            if (-not (Select-String -Path "diag-$ed.txt" -Pattern "hackrf-0.dll" -Quiet)) { throw "libhackrf non livrée" }
+            if (Select-String -Path "diag-$ed.txt" -Pattern "PortAudio library not found" -Quiet) { throw "PortAudio non livrée" }
+            $p = Start-Process $exe -ArgumentList "--auto-test", "6" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "auto-test $ed : code $($p.ExitCode)" }
+          }
+          Select-String -Path diag-autonome.txt -Pattern "autonome"
+          dist\complete\outils\hackrf\hackrf_info.exe; "hackrf_info : code $LASTEXITCODE (1 = aucun HackRF, normal ici)"
+          exit 0
+      - name: Installateurs (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = (python -c "import hackrf_spectra; print(hackrf_spectra.__version__)")
+          foreach ($ed in "complete", "autonome") {
+            & $iscc /Qp "/DEdition=$ed" "/DVersion=$version" "/DDist=$PWD\dist" packaging\windows\hackrf-spectra.iss
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup $ed" }
+          }
+          Get-ChildItem dist\*.exe, dist\*.zip | Select-Object Name, Length
+      - name: Essai de l'installateur (installation silencieuse puis désinstallation)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $setup = Get-ChildItem dist\HackRF-Spectra-complete-*-installateur.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installation : code $($p.ExitCode)" }
+          $app = "$env:ProgramFiles\HackRF Spectra"
+          Get-ChildItem $app | Select-Object Name
+          $p = Start-Process "$app\hackrf-spectra.exe" -ArgumentList "--diagnostic", "$PWD\diag-installe.txt", "--sans-materiel" -Wait -PassThru
+          Get-Content diag-installe.txt
+          if ($p.ExitCode -ne 0) { throw "diagnostic après installation" }
+          if (Select-String -Path diag-installe.txt -Pattern "Mode portable" -Quiet) { throw "installé en mode portable" }
+          $p = Start-Process "$app\unins000.exe" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "désinstallation" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          retention-days: 3
+          compression-level: 0
+          path: |
+            dist/*.zip
+            dist/*-installateur.exe
+
+  ubuntu:
+    # 22.04 : l'exécutable fonctionne sur Ubuntu 22.04 et plus récent (glibc).
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bibliothèques système
+        run: >
+          sudo apt-get update && sudo apt-get install -y libhackrf0 libportaudio2 libegl1 libxkbcommon0
+          libfontconfig1 libdbus-1-3 libgl1 libxcb-cursor0
+      - name: Construction
+        run: |
+          python -m pip install . pyinstaller
+          python packaging/construire.py --libdir /usr/lib/x86_64-linux-gnu
+      - name: Essais de l'exécutable
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          for ed in complete autonome; do
+            dist/$ed/cle/diagnostic.sh
+            grep -q "Mode portable" dist/$ed/cle/diagnostic.txt
+            grep -q "_internal/libhackrf.so.0" dist/$ed/cle/diagnostic.txt
+            dist/$ed/app/hackrf-spectra --auto-test 6
+          done
+          grep -q autonome dist/autonome/cle/diagnostic.txt
+          # Fiche de terrain (menu Aide) : dans l'édition complète, absente de l'autonome.
+          test -n "$(find dist/complete -name fiche-deroule-ose.pdf)"
+          test -z "$(find dist/autonome -name fiche-deroule-ose.pdf)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ubuntu
+          retention-days: 3
+          compression-level: 0
+          path: dist/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, ubuntu]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: fichiers
+          merge-multiple: true
+      - name: Release GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l fichiers
+          gh release create "$GITHUB_REF_NAME" fichiers/* --repo "$GITHUB_REPOSITORY" \
+            --title "HackRF Spectra ${GITHUB_REF_NAME#v}" \
+            --notes "Installateur Windows, versions portables (clé USB) Windows et Ubuntu, éditions complète et autonome. Procédure : fiche-installation-cle.pdf (dans chaque version)."

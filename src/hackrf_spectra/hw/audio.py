@@ -108,3 +108,46 @@ class AudioOutput:
     @property
     def active(self) -> bool:
         return self._stream is not None
+
+
+class StimulusOutput:
+    """Joue un ``StimulusGenerator`` sur la carte son, sans toucher à l'écoute radio.
+
+    Flux PortAudio séparé : la stimulation tourne pendant le balayage ou l'écoute.
+    """
+
+    def __init__(self, generator, rate: int = AUDIO_RATE):
+        self.generator = generator
+        self.rate = rate
+        self._stream = None
+
+    def start(self) -> None:
+        try:
+            import sounddevice as sd
+        except (ImportError, OSError) as exc:
+            raise AudioUnavailable(
+                "Son indisponible : module sounddevice absent ou PortAudio introuvable "
+                f"({exc}). Installez-le avec : pip install sounddevice") from exc
+
+        def _callback(outdata, frames, _time, _status):
+            outdata[:, 0] = self.generator.pull(frames)
+
+        try:
+            self._stream = sd.OutputStream(samplerate=self.rate, channels=1, dtype="float32",
+                                           callback=_callback)
+            self._stream.start()
+        except Exception as exc:
+            self._stream = None
+            raise AudioUnavailable(f"Son indisponible : {exc}") from exc
+
+    def stop(self) -> None:
+        if self._stream is not None:
+            try:
+                self._stream.stop()
+                self._stream.close()
+            finally:
+                self._stream = None
+
+    @property
+    def active(self) -> bool:
+        return self._stream is not None and not self.generator.finished

@@ -4,7 +4,9 @@ Aucune compilation n'est nécessaire : on charge la bibliothèque partagée inst
 sur le système (``libhackrf.so.0`` sous Linux, ``hackrf.dll`` sous Windows) et on
 déclare les signatures des fonctions utilisées, d'après ``hackrf.h``.
 
-Seules les fonctions de réception sont exposées : ce logiciel n'émet jamais.
+Le logiciel reçoit. La seule émission possible est la porteuse de réveil
+(``hw/wake_carrier.py``) : ampli RF coupé, gain d'émission plafonné, fréquences
+limitées aux bandes libres, durée courte. ``start_tx`` n'est appelé que par ce module.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ SAMPLE_RATE_MIN = 2_000_000
 SAMPLE_RATE_MAX = 20_000_000
 LNA_GAIN_STEPS = tuple(range(0, 41, 8))  # 0 à 40 dB par pas de 8
 VGA_GAIN_STEPS = tuple(range(0, 63, 2))  # 0 à 62 dB par pas de 2
+TXVGA_GAIN_MAX = 47  # gain IF d'émission du MAX2837 : 0 à 47 dB par pas de 1
 
 ENV_LIBRARY = "HACKRF_SPECTRA_LIBHACKRF"
 
@@ -196,6 +199,9 @@ def _declare(lib: ctypes.CDLL) -> None:
                                              ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32,
                                              ctypes.c_int]),
         "hackrf_start_rx_sweep": (ctypes.c_int, [dev, SampleBlockCallback, ctypes.c_void_p]),
+        "hackrf_start_tx": (ctypes.c_int, [dev, SampleBlockCallback, ctypes.c_void_p]),
+        "hackrf_stop_tx": (ctypes.c_int, [dev]),
+        "hackrf_set_txvga_gain": (ctypes.c_int, [dev, ctypes.c_uint32]),
     }
     for name, (restype, argtypes) in sig.items():
         fn = getattr(lib, name, None)
@@ -245,6 +251,7 @@ class HackRF:
                 + ". Vérifiez le câble USB et, sous Windows, le pilote WinUSB (Zadig)."
             )
         self._callback_ref = None
+        self._tx_callback_ref = None
         self._on_samples: Optional[Callable[[np.ndarray], None]] = None
         self._lock = threading.Lock()
         self.sample_rate = 10e6
@@ -312,6 +319,10 @@ class HackRF:
     def set_amp(self, enabled: bool) -> None:
         self._check(self._lib.hackrf_set_amp_enable(self._dev, 1 if enabled else 0), "ampli RF")
 
+    def set_txvga_gain(self, db: int) -> None:
+        db = max(0, min(TXVGA_GAIN_MAX, int(db)))
+        self._check(self._lib.hackrf_set_txvga_gain(self._dev, db), "gain d'émission")
+
     # -- flux ----------------------------------------------------------------
     def start_rx(self, on_samples: Callable[[np.ndarray], None]) -> None:
         self._on_samples = on_samples
@@ -361,6 +372,29 @@ class HackRF:
         self._check(self._lib.hackrf_start_rx_sweep(self._dev, self._callback_ref, None),
                     "démarrage du balayage")
 
+    def start_tx(self, payload: bytes) -> None:
+        """Émet en boucle ``payload`` (octets IQ int8 entrelacés). Réservé à la porteuse de réveil."""
+        if not payload or len(payload) % 2:
+            raise ValueError("bloc IQ d'émission vide ou de longueur impaire")
+        pattern = np.frombuffer(payload, dtype=np.uint8)
+
+        def _cb(transfer_ptr):
+            t = transfer_ptr.contents
+            n = t.buffer_length
+            buf = np.ctypeslib.as_array(t.buffer, shape=(n,))
+            reps = -(-n // pattern.size)
+            buf[:] = np.tile(pattern, reps)[:n]
+            t.valid_length = n
+            return 0
+
+        self._tx_callback_ref = SampleBlockCallback(_cb)
+        self._check(self._lib.hackrf_start_tx(self._dev, self._tx_callback_ref, None), "démarrage de l'émission")
+
+    def stop_tx(self) -> None:
+        if self._tx_callback_ref is not None:
+            self._lib.hackrf_stop_tx(self._dev)
+            self._tx_callback_ref = None
+
     def stop_rx(self) -> None:
         if self._callback_ref is not None:
             self._lib.hackrf_stop_rx(self._dev)
@@ -373,6 +407,7 @@ class HackRF:
     def close(self) -> None:
         with self._lock:
             if self._dev:
+                self.stop_tx()
                 self.stop_rx()
                 self._lib.hackrf_close(self._dev)
                 self._lib.hackrf_exit()

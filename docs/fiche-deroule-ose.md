@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 9, décembre 2026, pour HackRF Spectra v0.11.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 11, décembre 2026, pour HackRF Spectra v0.13.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -77,8 +77,9 @@ Pendant les relevés, mettez **le PC lui aussi en mode avion** (Wi-Fi et Bluetoo
 
 ### Étape 1 : ouvrir la mission
 
-1. Branchez le PortaPack, passez-le en mode HackRF, ouvrez « radioconda Prompt », tapez
-   `hackrf-spectra`.
+1. Branchez le PortaPack, passez-le en mode HackRF, puis double-cliquez sur
+   « Lancer HackRF Spectra.bat » à la racine de la clé chiffrée (ou menu Démarrer si le
+   logiciel est installé ; voir la fiche d'installation et de clé USB).
 2. Panneau « Mission OSE » (à droite ; menu « Affichage » s'il est fermé) :
    « Nouvelle mission depuis une fiche Intelliris… », choisissez le fichier
    `fiche-mission-<dossier>.json`, puis l'emplacement du dossier **sur la clé chiffrée**.
@@ -133,10 +134,21 @@ donnez un nom clair (« Box Wi-Fi du client, 2,4 GHz »). Pour un client déjà 
 
 Un appareil caché peut dormir pendant le contrôle. Avant ou pendant un second contrôle :
 
-- parlez, faites du bruit, mettez de la musique (micros à déclenchement par la voix) ;
+- **son** (micros à déclenchement par la voix, VOX) : menu « Stimulation » >
+  « Stimulation acoustique (micros VOX) », « Brouhaha de parole », par salves 10 s / 20 s,
+  2 min, volume d'une conversation, PC au centre de la pièce. Le balayage continue pendant
+  le son. À défaut : parlez, mettez de la musique ;
+- **porteuse radio** (objets qui se réveillent en captant une émission sur leur fréquence) :
+  menu « Stimulation » > « Porteuse de réveil HackRF (bandes libres) », section 9.7.
+  Seulement avec l'accord écrit du client, alarme du client hors service ;
 - allumez et éteignez la lumière, bougez dans la pièce (déclenchement par mouvement) ;
 - pour un véhicule : roulez quelques minutes, ouvrez et fermez les portes, démarrez le moteur ;
 - laissez tourner le balayage sur les fenêtres de la cible (section 6) au moins 10 à 15 min.
+
+Une nouvelle raie rouge qui **apparaît au rythme des salves** de son ou juste après chaque
+porteuse est suspecte. Ni le son ni la porteuse ne réveillent un micro GSM/4G qui attend un
+appel, ni un micro télécommandé par un code. Chaque stimulation est notée dans
+`stimulations.csv`.
 
 ### Étape 7 : localiser un signal rouge (fiche T8)
 
@@ -481,15 +493,9 @@ Règle commune : **un appareil qui émet reste éteint pendant les relevés Hack
 apparaît en rouge. Il sert juste après le relevé, et « Présent si vu » (panneau Mission) est
 réglé pour couvrir le délai (5 min si vous enchaînez).
 
-Mise à jour du logiciel pour ces appareils (une fois) : ZIP de `main` décompressé dans
-`C:\hackrf-spectra`, puis dans « radioconda Prompt », une commande par ligne :
-
-```bat
-cd C:\hackrf-spectra
-pip install pyserial
-pip install --force-reinstall --no-deps .
-hackrf-spectra
-```
+Depuis la v0.12, la version portable (clé USB) et l'installateur contiennent tout ce qu'il
+faut pour ces appareils (pyserial compris) : rien à installer en plus. Voir la fiche
+d'installation et de clé USB.
 
 Tous les appareils sont aussi accessibles par le menu **Matériel**, en haut de la fenêtre.
 
@@ -655,7 +661,7 @@ de badges est à confirmer : non essayée, faute de badge 125 kHz.
    balayage ; le décodage et les badges marchent sans).
 2. Sur le Flipper : **Settings > Bluetooth : OFF** pendant les missions. Sinon il s'annonce en
    Bluetooth et apparaît à 2,4 GHz.
-3. Sur le PC : `pip install pyserial` (voir plus haut).
+3. Sur le PC : rien à installer avec la version portable ou l'installateur (v0.12).
 
 #### B. Sur place
 
@@ -977,6 +983,40 @@ signal suffisent.
   dans le dossier de la mission (par exemple un sous-dossier `captures`) et notez la pièce et
   l'heure : c'est la trace du signal pour le rapport.
 
+### 9.7 Porteuse de réveil HackRF (bandes libres)
+
+Courte porteuse non modulée émise par le HackRF pour réveiller un objet qui sort de veille
+dès qu'il capte de l'énergie radio sur sa fréquence. Procédure complète :
+`docs/stimulation.md`.
+
+**Garde-fous du logiciel.** Case d'avertissement à cocher à chaque ouverture ; fréquences
+limitées aux bandes libres ci-dessous ; ampli RF toujours coupé, gain 30 dB au plus
+(−13 dBm, 0,05 mW, au plus) ; 30 s au plus par émission ; temps d'émission par heure compté
+et bloqué au-delà du coefficient d'utilisation (Arcep, décision 2014-1263 modifiée).
+
+| Bande | Limite | Par heure |
+| --- | --- | --- |
+| 433,050–434,790 MHz | 10 mW PAR, 10 % | 360 s |
+| 434,040–434,790 MHz | 10 mW PAR, 100 % (canal ≤ 25 kHz) | sans limite |
+| 868,000–868,600 MHz | 25 mW PAR, 1 % | 36 s |
+| 869,400–869,650 MHz | 500 mW PAR, 10 % | 360 s |
+| 869,700–870,000 MHz | 25 mW PAR, 1 % | 36 s |
+| 2400–2483,5 MHz | 10 mW PIRE | sans limite |
+
+**Sur place.**
+
+1. Référence et contrôle de la pièce faits, balayage sur une plage qui couvre la bande
+   (420–440 MHz pour 433 ; 863–883 MHz pour 868 ; 2400–2490 MHz pour 2,4 GHz).
+2. Relevé CONTROLE lancé dans la zone.
+3. « Stimulation » > « Porteuse de réveil HackRF », cochez la case, choisissez la bande.
+4. 5 s, gain 15 dB. « Émettre la porteuse » : la réception s'arrête (le HackRF ne reçoit
+   pas et n'émet pas en même temps), la porteuse part, la réception reprend seule.
+5. Une raie rouge qui apparaît juste après chaque émission est suspecte. Recommencez 2 ou
+   3 fois ; sans réaction, montez le gain par pas de 5 dB jusqu'à 30.
+6. Si un appareil du client réagit (portail, volet, alarme) : arrêtez, notez-le, liste blanche.
+
+---
+
 ## 10. Les fichiers de la mission : où ils sont, à quoi ils servent
 
 Tout est dans le **dossier de la mission**, choisi à sa création (sur la clé chiffrée). Pour
@@ -994,6 +1034,7 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
+| `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique ou Porteuse HackRF) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
 | `paquet-intelliris_…` | racine | Manifeste (relevés et détections), PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
 
 **Au contrôle suivant chez le même client.** Gardez le dossier de mission. Dans la nouvelle
@@ -1005,7 +1046,7 @@ que la fois précédente.
 **Dans Intelliris.** Le paquet contient les relevés (PNG et CSV de crête) et les détections
 Wi-Fi, Bluetooth et Sub-GHz (appareils de l'inventaire, télécommandes du Flipper) ; les
 appareils présents apparaissent aussi dans le commentaire des signaux. `synthese-signaux.csv`,
-`inventaire-appareils.csv`, `flipper-balayage.csv` et `flipper-rfid.csv` sont à joindre à la
+`inventaire-appareils.csv`, `flipper-balayage.csv`, `flipper-rfid.csv` et `stimulations.csv` sont à joindre à la
 main au dossier si le rapport en a besoin.
 
 ## 11. Récapitulatif des bandes (France)
@@ -1049,6 +1090,11 @@ des bandes de fréquences (TNRBF) de l'ANFR.
 - Procédures détaillées des appareils, dans le dossier `docs/` du logiciel : `pineapple-direct.md`,
   `flipper-zero.md`, `coconut-direct.md`, `m5stick-scanner.md`, `inventaire-appareils.md`
   (WiGLE), `captures-portapack.md`.
+- Arcep, décision n° 2021-1589 modifiant la décision n° 2014-1263 (dispositifs à courte
+  portée : bandes libres, puissances, coefficient d'utilisation sur une heure) :
+  https://www.arcep.fr/uploads/tx_gsavis/21-1589.pdf
+- Great Scott Gadgets, documentation HackRF One (puissance d'émission maximale typique,
+  ampli RF ~11 dB, gain IF d'émission 0–47 dB) : https://hackrf.readthedocs.io
 - ANFR, Tableau national de répartition des bandes de fréquences (TNRBF).
 - Essais de HackRF Spectra sur PortaPack H4M, décembre 2026 (gains, téléphone vu en 1800 MHz,
   artefacts de début de pas).
