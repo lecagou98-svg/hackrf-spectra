@@ -976,7 +976,7 @@ signal suffisent.
   dans le dossier de la mission (par exemple un sous-dossier `captures`) et notez la pièce et
   l'heure : c'est la trace du signal pour le rapport.
 
-### 9.7 Émissions HackRF : porteuse de réveil, balayage, signal de test (bandes libres)
+### 9.7 Émissions : porteuse, balayage, signal de test, Flipper, balise M5StickC (bandes libres)
 
 Courte porteuse non modulée émise par le HackRF pour réveiller un objet qui sort de veille
 dès qu'il capte de l'énergie radio sur sa fréquence. Procédure complète :
@@ -1022,6 +1022,20 @@ HackRF ne reçoit pas son propre signal : recevez-le au Flipper Zero (panneau Su
 émetteur connu, à mesurer l'affaiblissement d'un mur ou d'une porte, à s'entraîner à la
 localisation. Notez gain et puissance estimée avec le niveau reçu.
 
+**Porteuse Flipper Zero** (« Stimulation » > « Porteuse de réveil Flipper Zero ») : le Flipper
+émet pendant que le HackRF **continue de recevoir** (balayage 860–875 MHz). Mode Debug du
+Flipper, panneau Flipper du logiciel et appli Sub-GHz fermés. Seulement 868–870 MHz : la
+puissance du Flipper (environ 12 dBm d'après son firmware) dépasse les 10 mW de la bande
+433 MHz. 30 s au plus, 36 s par heure en 868,0–868,6 MHz, compté à part du HackRF. Si le
+Flipper refuse (région, Debug), rien n'est émis : prenez la porteuse HackRF.
+
+**Balise de test M5StickC** (« Stimulation » > « Balise de test M5StickC ») : firmware
+`firmware/m5stick-balise` (téléversement comme en 9.4, à la place du scanner). Point d'accès
+Wi-Fi et/ou annonces Bluetooth « OSE-TEST-xxxx », 2 dBm / 0 dBm, 1 à 30 min, LED rouge
+allumée. Pour vérifier que le Pineapple et WiGLE la retrouvent, et s'entraîner au mode
+localisation. Ses adresses sont dans `stimulations.csv` : ne pas la confondre avec un
+appareil du client.
+
 ---
 
 ## 10. Les fichiers de la mission : où ils sont, à quoi ils servent
@@ -1041,7 +1055,7 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
-| `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique, Séquence sonore, Porteuse HackRF, Balayage de porteuses, Signal de test HackRF) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
+| `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique, Séquence sonore, Porteuse HackRF, Balayage de porteuses, Signal de test HackRF, Porteuse Flipper, Balise M5StickC) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
 | `surveillance.csv` | racine | Tableur : Début ; Fin ; Type (Début de surveillance, Référence, Contrôle, Fin de surveillance) ; Zone ; Relevé ; Signaux ; Nouveaux / suspects ; Remarque | **Rapport** de la surveillance automatique (section 12) : une ligne par balayage, erreurs comprises |
 | `paquet-intelliris_…` | racine | Manifeste (relevés et détections), PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
 

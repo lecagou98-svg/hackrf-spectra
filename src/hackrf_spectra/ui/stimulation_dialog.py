@@ -29,6 +29,10 @@ from ..dsp.stimulus import (KIND_FILE, KIND_TONE, KINDS, SEQUENCE_HELP, SEQUENCE
                             StimulusGenerator, StimulusSettings, describe_sequence, parse_sequence,
                             sequence_duration_s)
 from ..hw.audio import AudioUnavailable, StimulusOutput
+from ..hw.flipper_wake import FLIPPER_POWER_NOTE, FlipperCarrier, check_flipper_request, flipper_bands
+from ..hw.m5stick_beacon import MAX_MINUTES as BEACON_MAX_MINUTES
+from ..hw.m5stick_beacon import MODES as BEACON_MODES
+from ..hw.m5stick_beacon import BeaconController, BeaconError
 from ..hw.wake_carrier import (BANDS, DEFAULT_BURST_S, DEFAULT_TXVGA_DB, KEYINGS, MAX_BURST_S, MAX_LISTEN_S,
                                TXVGA_LIMIT_DB, CarrierRefused, CarrierRequest, CarrierTransmitter, DutyLedger,
                                SimulatedCarrierDevice, SweepPlan, band, check_plan, check_request,
@@ -38,8 +42,9 @@ LOG_NAME = "stimulations.csv"
 LEDGER_KEY = "stimulation/porteuse_journal"
 SEQUENCE_KEY = "stimulation/sequence"
 
-TAB_AUDIO, TAB_SEQUENCE, TAB_CARRIER, TAB_SWEEP, TAB_TEST = range(5)
-TX_TABS = (TAB_CARRIER, TAB_SWEEP, TAB_TEST)
+TAB_AUDIO, TAB_SEQUENCE, TAB_CARRIER, TAB_SWEEP, TAB_TEST, TAB_FLIPPER, TAB_BEACON = range(7)
+TX_TABS = (TAB_CARRIER, TAB_SWEEP, TAB_TEST, TAB_FLIPPER, TAB_BEACON)
+FLIPPER_LEDGER_KEY = "stimulation/flipper_journal"
 SWEEP_DEFAULT_BANDS = ("433", "868.0")
 
 TEST_HELP = (
@@ -53,8 +58,9 @@ TEST_HELP = (
 WARNING_TEXT = (
     "<b>Émission radio.</b> Le HackRF n'est pas certifié pour émettre : vous êtes responsable "
     "de son usage. Le logiciel n'émet que dans les bandes libres des appareils de faible portée "
-    "(décision Arcep n° 2014-1263 modifiée, ERC/REC 70-03), ampli RF coupé, puissance estimée "
-    "au plus −13 dBm, quelques secondes, en respectant le temps d'émission autorisé par heure. "
+    "(décision Arcep n° 2014-1263 modifiée, ERC/REC 70-03), quelques secondes, en respectant le "
+    "temps d'émission autorisé par heure : HackRF ampli RF coupé, au plus −13 dBm estimé ; "
+    "Flipper Zero en 868–870 MHz seulement ; balise M5StickC en 2,4 GHz à puissance réduite. "
     "Ce n'est pas un brouilleur : une seule raie. Ne l'utilisez qu'avec l'accord écrit du client, "
     "jamais près d'un équipement médical ou d'une alarme en service, et arrêtez si un appareil "
     "du client réagit mal.<br><b>Efficacité limitée :</b> une porteuse ne réveille que les objets "
@@ -85,7 +91,10 @@ class StimulationDialog(QtWidgets.QDialog):
                  is_simulated: Callable[[], bool] = lambda: True,
                  settings: Optional[QtCore.QSettings] = None,
                  output_factory: Callable = StimulusOutput,
-                 device_factory: Optional[Callable[[], object]] = None):
+                 device_factory: Optional[Callable[[], object]] = None,
+                 flipper_port_factory: Optional[Callable[[str], object]] = None,
+                 beacon_port_factory: Optional[Callable[[str], object]] = None,
+                 port_lister: Optional[Callable[[], list]] = None):
         super().__init__(parent)
         self.setWindowTitle("Stimulation : réveiller les objets dormants")
         self.setModal(False)
@@ -108,6 +117,17 @@ class StimulationDialog(QtWidgets.QDialog):
         self.seq_output: Optional[StimulusOutput] = None
         self._tx_purpose = ""
         self._sweep: Optional[dict] = None
+        self._flipper_port_factory = flipper_port_factory
+        self._beacon_port_factory = beacon_port_factory
+        self._port_lister = port_lister
+        fl_json = settings.value(FLIPPER_LEDGER_KEY, "[]") if settings is not None else "[]"
+        self.flipper_ledger = DutyLedger.from_json(str(fl_json))
+        self.flipper_tx: Optional[FlipperCarrier] = None
+        self._flipper_done: "queue.Queue[str]" = queue.Queue()
+        self._flipper_detail = ""
+        self.beacon: Optional[BeaconController] = None
+        self._beacon_logged = True
+        self._banner: dict[str, str] = {}
 
         self.tx_header = self._build_tx_header()
         self.tabs = QtWidgets.QTabWidget()
@@ -116,6 +136,8 @@ class StimulationDialog(QtWidgets.QDialog):
         self.tabs.addTab(self._build_carrier_tab(), "Porteuse")
         self.tabs.addTab(self._build_sweep_tab(), "Balayage")
         self.tabs.addTab(self._build_test_tab(), "Signal de test")
+        self.tabs.addTab(self._build_flipper_tab(), "Flipper")
+        self.tabs.addTab(self._build_beacon_tab(), "Balise M5StickC")
         self.tabs.currentChanged.connect(self._on_tab)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(self.tx_header)
@@ -133,6 +155,8 @@ class StimulationDialog(QtWidgets.QDialog):
         self._on_kind()
         self._on_band()
         self._on_test_band()
+        self._on_flipper_band()
+        self.refresh_ports()
         self._update_sweep_summary()
 
     # -- onglet acoustique ----------------------------------------------------
@@ -349,7 +373,24 @@ class StimulationDialog(QtWidgets.QDialog):
         return w
 
     def _on_tab(self, index: int) -> None:
-        self.tx_header.setVisible(index in TX_TABS or self._tx_busy())
+        self.tx_header.setVisible(index in TX_TABS or self._any_emission())
+
+    def _any_emission(self) -> bool:
+        return (self._tx_busy() or (self.flipper_tx is not None and self.flipper_tx.active)
+                or (self.beacon is not None and self.beacon.active))
+
+    def _set_banner(self, key: str, text: str) -> None:
+        """Bandeau rouge : une partie par appareil qui émet (HackRF, Flipper, balise)."""
+        if text:
+            self._banner[key] = text
+        else:
+            self._banner.pop(key, None)
+        self.tx_banner.setText("\n".join(self._banner[k] for k in sorted(self._banner)))
+        self.tx_banner.setVisible(bool(self._banner))
+        if self._banner:
+            self.tx_header.setVisible(True)
+        else:
+            self._on_tab(self.tabs.currentIndex())
 
     def _tx_busy(self) -> bool:
         return (self.transmitter is not None and self.transmitter.active) or self._sweep is not None
@@ -395,11 +436,20 @@ class StimulationDialog(QtWidgets.QDialog):
                     self.test_band_box, self.test_freq_spin, self.test_duration_spin, self.test_txvga_spin,
                     self.keying_box, self.sweep_settings):
             wdg.setEnabled(not busy)
-        self.tx_banner.setVisible(busy)
-        if busy:
-            self.tx_header.setVisible(True)
-        else:
-            self._on_tab(self.tabs.currentIndex())
+        if not busy:
+            self._set_banner("hackrf", "")
+        fl_busy = self.flipper_tx is not None and self.flipper_tx.active
+        self.flipper_button.setEnabled(self.consent_check.isChecked() and not fl_busy)
+        self.flipper_stop_button.setEnabled(fl_busy)
+        for wdg in (self.flipper_port_box, self.flipper_band_box, self.flipper_freq_spin, self.flipper_duration_spin):
+            wdg.setEnabled(not fl_busy)
+        b_on = self.beacon is not None and self.beacon.active
+        b_conn = self.beacon is not None
+        self.beacon_connect_button.setText("Déconnecter" if b_conn else "Connecter")
+        self.beacon_connect_button.setEnabled(not b_on)
+        self.beacon_port_box.setEnabled(not b_conn)
+        self.beacon_button.setEnabled(self.consent_check.isChecked() and b_conn and not b_on)
+        self.beacon_stop_button.setEnabled(b_conn)
 
     def carrier_request(self) -> CarrierRequest:
         return CarrierRequest(freq_hz=round(self.freq_spin.value() * 1e6),
@@ -456,7 +506,7 @@ class StimulationDialog(QtWidgets.QDialog):
         self._tx_detail = (f"{req.freq_hz / 1e6:.3f} MHz, gain {req.txvga_db} dB{keyed}, "
                            f"bande {b.low_hz / 1e6:.3f}–{b.high_hz / 1e6:.3f} MHz").replace(".", ",") + sim
         status.setText(f"Émission en cours : {self._tx_detail}…")
-        self.tx_banner.setText(f"ÉMISSION EN COURS : {self._tx_detail}")
+        self._set_banner("hackrf", f"HACKRF, ÉMISSION EN COURS : {self._tx_detail}")
         self._update_carrier_buttons()
         return ""
 
@@ -760,7 +810,7 @@ class StimulationDialog(QtWidgets.QDialog):
         self._tx_detail = (f"pas {sw['i'] + 1}/{n} : {req.freq_hz / 1e6:.3f} MHz, gain {req.txvga_db} dB, "
                            f"bande {b.low_hz / 1e6:.3f}–{b.high_hz / 1e6:.3f} MHz").replace(".", ",") + sim
         self.sweep_status.setText(f"Porteuse {self._tx_detail}…")
-        self.tx_banner.setText(f"BALAYAGE DE PORTEUSES : {self._tx_detail}")
+        self._set_banner("hackrf", f"HACKRF, BALAYAGE DE PORTEUSES : {self._tx_detail}")
         self._update_carrier_buttons()
 
     def _sweep_step_finished(self, message: str) -> None:
@@ -776,7 +826,8 @@ class StimulationDialog(QtWidgets.QDialog):
             sw["phase"] = "listen"
             sw["until"] = time.monotonic() + sw["plan"].listen_s
             self._set_running(True)
-            self.tx_banner.setText(f"BALAYAGE DE PORTEUSES : écoute après le {self._tx_detail.split(' :')[0]}")
+            self._set_banner("hackrf", "HACKRF, BALAYAGE DE PORTEUSES : écoute après le "
+                             f"{self._tx_detail.split(' :')[0]}")
             self.sweep_status.setText(f"Écoute ({sw['plan'].listen_s:.0f} s) : regardez ce qui apparaît.")
         else:
             self._sweep_next()
@@ -908,6 +959,290 @@ class StimulationDialog(QtWidgets.QDialog):
     def transmit_test(self) -> str:
         return self._transmit_single(self.test_request(), "test", self.test_status, True)
 
+    # -- onglet porteuse Flipper ----------------------------------------------
+    def _build_flipper_tab(self) -> QtWidgets.QWidget:
+        w = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(w)
+        intro = QtWidgets.QLabel(
+            "Le Flipper Zero émet la porteuse pendant que le HackRF <b>continue de recevoir</b> : laissez "
+            "tourner le balayage (par exemple 860–875 MHz). Mode Debug du Flipper nécessaire (Réglages > "
+            "Système > Debug), appli Sub-GHz et panneau Flipper du logiciel fermés. Seulement 868–870 MHz : "
+            f"la puissance du Flipper ({FLIPPER_POWER_NOTE}) dépasse la limite de 10 mW de la bande 433 MHz, "
+            "qui reste à la porteuse HackRF. Si le Flipper refuse (région, Debug), rien n'est émis.")
+        intro.setWordWrap(True)
+        form.addRow(intro)
+        ports = QtWidgets.QHBoxLayout()
+        self.flipper_port_box = QtWidgets.QComboBox()
+        self.flipper_port_box.setEditable(True)
+        refresh = QtWidgets.QPushButton("Actualiser")
+        refresh.clicked.connect(self.refresh_ports)
+        ports.addWidget(self.flipper_port_box, 1)
+        ports.addWidget(refresh)
+        form.addRow("Port du Flipper", ports)
+        self.flipper_band_box = QtWidgets.QComboBox()
+        for b in flipper_bands():
+            self.flipper_band_box.addItem(b.label, b.key)
+        self.flipper_band_box.currentIndexChanged.connect(self._on_flipper_band)
+        form.addRow("Bande libre", self.flipper_band_box)
+        self.flipper_freq_spin = QtWidgets.QDoubleSpinBox()
+        self.flipper_freq_spin.setDecimals(3)
+        self.flipper_freq_spin.setSuffix(" MHz")
+        self.flipper_freq_spin.setSingleStep(0.025)
+        form.addRow("Fréquence", self.flipper_freq_spin)
+        self.flipper_duration_spin = QtWidgets.QDoubleSpinBox()
+        self.flipper_duration_spin.setRange(1, MAX_BURST_S)
+        self.flipper_duration_spin.setDecimals(0)
+        self.flipper_duration_spin.setValue(DEFAULT_BURST_S)
+        self.flipper_duration_spin.setSuffix(" s")
+        form.addRow("Durée", self.flipper_duration_spin)
+        self.flipper_info = QtWidgets.QLabel("")
+        self.flipper_info.setWordWrap(True)
+        form.addRow(self.flipper_info)
+        buttons = QtWidgets.QHBoxLayout()
+        self.flipper_button = QtWidgets.QPushButton("Émettre avec le Flipper")
+        self.flipper_button.clicked.connect(self.transmit_flipper)
+        self.flipper_stop_button = QtWidgets.QPushButton("Arrêter")
+        self.flipper_stop_button.clicked.connect(self.stop_flipper)
+        buttons.addWidget(self.flipper_button)
+        buttons.addWidget(self.flipper_stop_button)
+        form.addRow(buttons)
+        self.flipper_status = QtWidgets.QLabel("")
+        self.flipper_status.setWordWrap(True)
+        form.addRow(self.flipper_status)
+        return w
+
+    def refresh_ports(self) -> None:
+        if self._port_lister is not None:
+            ports = list(self._port_lister())
+        else:
+            from ..hw.m5stick import list_serial_ports
+            ports = list_serial_ports()
+        for box in (self.flipper_port_box, self.beacon_port_box):
+            current = box.currentText()
+            box.clear()
+            for dev, desc in ports:
+                box.addItem(f"{dev}  ({desc})" if desc and desc != dev else dev, dev)
+            if current:
+                box.setCurrentText(current)
+
+    @staticmethod
+    def _port_name(box: QtWidgets.QComboBox) -> str:
+        data = box.currentData()
+        return str(data) if data else box.currentText().split("  (")[0].strip()
+
+    def _on_flipper_band(self) -> None:
+        key = self.flipper_band_box.currentData()
+        b = next(x for x in flipper_bands() if x.key == key)
+        lo, hi = b.allowed_range()
+        self.flipper_freq_spin.setRange(lo / 1e6, hi / 1e6)
+        self.flipper_freq_spin.setValue(b.default_hz / 1e6)
+        self._update_flipper_info()
+
+    def _update_flipper_info(self) -> None:
+        key = self.flipper_band_box.currentData()
+        b = next(x for x in flipper_bands() if x.key == key)
+        left = self.flipper_ledger.remaining_s(b)
+        budget = ("sans limite de temps" if left == float("inf")
+                  else f"{b.duty * 100:g} % du temps, reste {left:.0f} s sur l'heure glissante (Flipper)")
+        self.flipper_info.setText(f"Limite réglementaire : {b.max_power}, {budget}.")
+
+    def transmit_flipper(self) -> str:
+        def error(text: str) -> str:
+            self.flipper_status.setText(text)
+            return text
+
+        if not self.consent_check.isChecked():
+            return error("Cochez d'abord la case d'avertissement.")
+        if self.flipper_tx is not None and self.flipper_tx.active:
+            return error("Le Flipper émet déjà.")
+        port = self._port_name(self.flipper_port_box)
+        if not port:
+            return error("Choisissez le port du Flipper.")
+        freq = round(self.flipper_freq_spin.value() * 1e6)
+        duration = float(self.flipper_duration_spin.value())
+        try:
+            check_flipper_request(freq, duration, self.flipper_ledger)
+        except CarrierRefused as exc:
+            return error(str(exc))
+        if self._flipper_port_factory is not None:
+            opener = lambda: self._flipper_port_factory(port)  # noqa: E731
+        else:
+            from ..hw.flipper import open_serial
+            opener = lambda: open_serial(port)  # noqa: E731
+        tx = FlipperCarrier(opener, self.flipper_ledger)
+        try:
+            b = tx.start(freq, duration, on_done=self._flipper_done.put)
+        except CarrierRefused as exc:
+            return error(str(exc))
+        self.flipper_tx = tx
+        self._flipper_detail = (f"{freq / 1e6:.3f} MHz, bande {b.low_hz / 1e6:.3f}–{b.high_hz / 1e6:.3f} MHz, "
+                                f"port {port}").replace(".", ",")
+        self.flipper_status.setText(f"Commande envoyée au Flipper : {self._flipper_detail}…")
+        self._set_banner("flipper", f"FLIPPER, ÉMISSION EN COURS : {self._flipper_detail}")
+        self._update_carrier_buttons()
+        return ""
+
+    def stop_flipper(self) -> None:
+        if self.flipper_tx is not None:
+            self.flipper_tx.stop()
+
+    def _flipper_finished(self, message: str) -> None:
+        tx = self.flipper_tx
+        if tx is not None and tx.started_at:
+            folder, zone = self._mission_info()
+            duration = min(max(0.0, time.time() - tx.started_at), tx.duration_s + 1.0)
+            append_log(folder, zone, "Porteuse Flipper", self._flipper_detail, duration)
+        if self._settings is not None:
+            self._settings.setValue(FLIPPER_LEDGER_KEY, self.flipper_ledger.to_json())
+        self.flipper_status.setText(message)
+        self._set_banner("flipper", "")
+        self._update_carrier_buttons()
+        self._update_flipper_info()
+
+    # -- onglet balise M5StickC ------------------------------------------------
+    def _build_beacon_tab(self) -> QtWidgets.QWidget:
+        w = QtWidgets.QWidget()
+        form = QtWidgets.QFormLayout(w)
+        intro = QtWidgets.QLabel(
+            "Source de test 2,4 GHz connue : le M5StickC (firmware <i>m5stick-balise</i>, à téléverser à la "
+            "place du scanner) crée un point d'accès Wi-Fi et/ou des annonces Bluetooth « OSE-TEST-xxxx », "
+            "puissance réduite (Wi-Fi 2 dBm, Bluetooth 0 dBm), 1 à 30 min, LED rouge allumée pendant "
+            "l'émission. Sert à vérifier que l'inventaire la retrouve (Pineapple pour le Wi-Fi, WiGLE pour le "
+            "Bluetooth) et à s'entraîner au mode localisation. Notez ses adresses : ce n'est pas un appareil "
+            "du client.")
+        intro.setWordWrap(True)
+        form.addRow(intro)
+        ports = QtWidgets.QHBoxLayout()
+        self.beacon_port_box = QtWidgets.QComboBox()
+        self.beacon_port_box.setEditable(True)
+        refresh = QtWidgets.QPushButton("Actualiser")
+        refresh.clicked.connect(self.refresh_ports)
+        self.beacon_connect_button = QtWidgets.QPushButton("Connecter")
+        self.beacon_connect_button.clicked.connect(self.toggle_beacon_connection)
+        ports.addWidget(self.beacon_port_box, 1)
+        ports.addWidget(refresh)
+        ports.addWidget(self.beacon_connect_button)
+        form.addRow("Port du M5StickC", ports)
+        self.beacon_mode_box = QtWidgets.QComboBox()
+        for label, mode in BEACON_MODES:
+            self.beacon_mode_box.addItem(label, mode)
+        form.addRow("Émission", self.beacon_mode_box)
+        self.beacon_minutes_spin = QtWidgets.QSpinBox()
+        self.beacon_minutes_spin.setRange(1, BEACON_MAX_MINUTES)
+        self.beacon_minutes_spin.setValue(10)
+        self.beacon_minutes_spin.setSuffix(" min")
+        form.addRow("Durée", self.beacon_minutes_spin)
+        buttons = QtWidgets.QHBoxLayout()
+        self.beacon_button = QtWidgets.QPushButton("Allumer la balise")
+        self.beacon_button.clicked.connect(self.start_beacon)
+        self.beacon_stop_button = QtWidgets.QPushButton("Éteindre")
+        self.beacon_stop_button.clicked.connect(self.stop_beacon)
+        buttons.addWidget(self.beacon_button)
+        buttons.addWidget(self.beacon_stop_button)
+        form.addRow(buttons)
+        self.beacon_status = QtWidgets.QLabel("Non connecté.")
+        self.beacon_status.setWordWrap(True)
+        self.beacon_status.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+        form.addRow(self.beacon_status)
+        return w
+
+    def toggle_beacon_connection(self) -> str:
+        if self.beacon is not None:
+            self._close_beacon()
+            self.beacon_status.setText("Déconnecté.")
+            self._update_carrier_buttons()
+            return ""
+        port = self._port_name(self.beacon_port_box)
+        if not port:
+            self.beacon_status.setText("Choisissez le port du M5StickC.")
+            return "port"
+        try:
+            if self._beacon_port_factory is not None:
+                serial_port = self._beacon_port_factory(port)
+            else:
+                from ..hw.m5stick import ScannerError, open_port
+                try:
+                    serial_port = open_port(port)
+                except ScannerError as exc:
+                    raise BeaconError(str(exc)) from exc
+            self.beacon = BeaconController(serial_port)
+            self.beacon.open()
+        except BeaconError as exc:
+            self.beacon = None
+            self.beacon_status.setText(str(exc))
+            return str(exc)
+        self.beacon_status.setText("Connecté, en attente de la balise…")
+        self._update_carrier_buttons()
+        return ""
+
+    def start_beacon(self) -> str:
+        if not self.consent_check.isChecked():
+            self.beacon_status.setText("Cochez d'abord la case d'avertissement.")
+            return "avertissement"
+        if self.beacon is None:
+            self.beacon_status.setText("Connectez d'abord le M5StickC.")
+            return "connexion"
+        if self.beacon.hello is None:
+            self.beacon_status.setText("Le boîtier ne s'est pas présenté comme balise : vérifiez le firmware "
+                                       "(m5stick-balise) et le port.")
+            return "firmware"
+        try:
+            self.beacon.start(self.beacon_mode_box.currentData(), self.beacon_minutes_spin.value())
+        except BeaconError as exc:
+            self.beacon_status.setText(str(exc))
+            return str(exc)
+        self._beacon_logged = False
+        self.beacon_status.setText("Commande envoyée, en attente de la balise…")
+        return ""
+
+    def stop_beacon(self) -> None:
+        if self.beacon is not None:
+            try:
+                self.beacon.stop()
+            except BeaconError as exc:
+                self.beacon_status.setText(str(exc))
+
+    def _refresh_beacon(self) -> None:
+        bc = self.beacon
+        if bc is None:
+            return
+        if bc.active:
+            left = f", encore {bc.remaining_s // 60} min {bc.remaining_s % 60:02d} s" if bc.remaining_s else ""
+            self.beacon_status.setText(f"Balise allumée : {bc.describe()}{left}.")
+            self._set_banner("balise", f"M5STICKC, BALISE EN COURS : {bc.on.get('nom', '')}")
+        elif bc.off is not None and not self._beacon_logged:
+            self._beacon_logged = True
+            folder, zone = self._mission_info()
+            append_log(folder, zone, "Balise M5StickC", bc.describe(), max(0.0, bc.stopped_at - bc.started_at))
+            where = " Noté dans stimulations.csv." if folder is not None else ""
+            self.beacon_status.setText(f"Balise éteinte ({bc.off.get('raison', '')}).{where}")
+            self._set_banner("balise", "")
+        elif bc.error:
+            self.beacon_status.setText(bc.error)
+        elif bc.hello is not None and bc.off is None and self._beacon_logged:
+            self.beacon_status.setText(
+                f"Balise prête : {bc.hello.get('nom')}, Wi-Fi {bc.hello.get('wifi_mac')}, "
+                f"Bluetooth {bc.hello.get('ble_mac')}. Rien n'est émis.")
+        self._update_carrier_buttons()
+
+    def _close_beacon(self) -> None:
+        bc, self.beacon = self.beacon, None
+        if bc is None:
+            return
+        if bc.active:
+            try:
+                bc.stop()
+                time.sleep(0.3)
+            except BeaconError:
+                pass
+            if not self._beacon_logged:
+                self._beacon_logged = True
+                folder, zone = self._mission_info()
+                append_log(folder, zone, "Balise M5StickC", bc.describe() + ", arrêt à la déconnexion",
+                           max(0.0, time.time() - bc.started_at))
+        bc.close()
+        self._set_banner("balise", "")
+
     # -- commun ---------------------------------------------------------------
     def refresh(self) -> None:
         if self.output is not None:
@@ -930,6 +1265,16 @@ class StimulationDialog(QtWidgets.QDialog):
         except queue.Empty:
             pass
         self._sweep_tick()
+        try:
+            while True:
+                self._flipper_finished(self._flipper_done.get_nowait())
+        except queue.Empty:
+            pass
+        fl = self.flipper_tx
+        if fl is not None and fl.active and fl.started_at:
+            left = max(0.0, fl.duration_s - (time.time() - fl.started_at))
+            self.flipper_status.setText(f"Le Flipper émet : {self._flipper_detail}, encore {left:.0f} s")
+        self._refresh_beacon()
         tx = self.transmitter
         if (tx is not None and tx.active and tx.started_at and tx.request is not None
                 and self._tx_purpose in ("carrier", "test")):
@@ -948,4 +1293,9 @@ class StimulationDialog(QtWidgets.QDialog):
             self.refresh()
         if self._sweep is not None:
             self._sweep_end("Balayage de porteuses arrêté.")
+        if self.flipper_tx is not None and self.flipper_tx.active:
+            self.flipper_tx.stop()
+            self.flipper_tx.wait(3.0)
+            self.refresh()
+        self._close_beacon()
         self._timer.stop()

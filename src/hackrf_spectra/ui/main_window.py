@@ -24,8 +24,8 @@ from .mission_panel import MissionPanel
 from .timeline_panel import TimelinePanel
 from .spectrum_view import SpectrumView
 from .surveillance_dialog import SurveillanceController, SurveillanceDialog
-from .stimulation_dialog import (TAB_AUDIO, TAB_CARRIER, TAB_SEQUENCE, TAB_SWEEP, TAB_TEST,
-                                 StimulationDialog)
+from .stimulation_dialog import (TAB_AUDIO, TAB_BEACON, TAB_CARRIER, TAB_FLIPPER, TAB_SEQUENCE, TAB_SWEEP,
+                                 TAB_TEST, StimulationDialog)
 from .sweep_panel import SweepPanel
 
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
@@ -406,7 +406,10 @@ class MainWindow(QtWidgets.QMainWindow):
                    (None, None),
                    ("Porteuse de réveil HackRF (bandes libres)…", TAB_CARRIER),
                    ("Balayage de porteuses (bandes libres)…", TAB_SWEEP),
-                   ("Signal de test d'antenne (bandes libres)…", TAB_TEST))
+                   ("Signal de test d'antenne (bandes libres)…", TAB_TEST),
+                   (None, None),
+                   ("Porteuse de réveil Flipper Zero (868–870 MHz)…", TAB_FLIPPER),
+                   ("Balise de test M5StickC (Wi-Fi / Bluetooth)…", TAB_BEACON))
         for text, tab in entries:
             if text is None:
                 self.stimulation_menu.addSeparator()
@@ -466,7 +469,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self, "À propos de HackRF Spectra",
             f"HackRF Spectra {__version__}, {edition.label()}\n"
             "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que depuis le menu\n"
-            "Stimulation (porteuse, balayage de porteuses, signal de test), dans les bandes\n"
+            "Stimulation (porteuses HackRF ou Flipper, balise M5StickC), dans les bandes\n"
             "libres, à faible puissance, avec journal.\n"
             "Licence GPL-3.0-or-later."
             + ("\n\nFiche de déroulé OSE : " + (str(path) if path else "introuvable")

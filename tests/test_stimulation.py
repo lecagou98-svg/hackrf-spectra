@@ -526,3 +526,199 @@ def test_dialog_test_signal_is_keyed_and_logged(tmp_path):
     log = (tmp_path / LOG_NAME).read_text(encoding="utf-8-sig")
     assert "Bureau;Signal de test HackRF;433,920 MHz, gain 15 dB, hachée 0,5 s / 0,5 s" in log
     _dispose(dlg)
+
+
+# -- Flipper Zero : porteuse de réveil pendant la réception HackRF ---------------
+from hackrf_spectra.hw import flipper_wake as fw  # noqa: E402
+
+
+class FakeFlipperPort:
+    """Port série du Flipper : répond comme ``subghz_cli.c`` de Momentum mntm-009."""
+
+    def __init__(self, answer="Transmitting at frequency 868300000 Hz\r\nPress CTRL+C to stop\r\n"):
+        self.answer = answer
+        self.written = []
+        self.out = b""
+        self.closed = False
+
+    def write(self, data):
+        self.written.append(data)
+        if data.startswith(b"subghz"):
+            self.out += self.answer.encode()
+
+    def read(self, n):
+        out, self.out = self.out[:n], self.out[n:]
+        return out
+
+    def close(self):
+        self.closed = True
+
+
+def test_flipper_bands_exclude_433_and_commands_are_locked():
+    assert fw.FLIPPER_BANDS == ("868.0", "869.4", "869.7")
+    for mhz in (433.92, 434.4, 446.0, 868.7, 915.0, 2441.0):
+        with pytest.raises(CarrierRefused):
+            fw.check_flipper_request(mhz * 1e6, 5, DutyLedger())
+    assert fw.tx_command(868.3e6) == "subghz tx_carrier 868300000"
+    with pytest.raises(CarrierRefused):
+        fw.tx_command(433.92e6)
+    with pytest.raises(CarrierRefused, match="Durée"):
+        fw.check_flipper_request(868.3e6, 31, DutyLedger())
+    assert fw.interpret("\x1b[0;32mTransmitting at frequency 868300000 Hz")[0] == "ok"
+    assert fw.interpret("This frequency can only be used for RX in your settings/region")[0] == "refus"
+    assert "Debug" in fw.interpret("Usage: ...\r\nCmd list:\r\n\tchat ...")[1]
+    assert fw.interpret("subghz tx_carrier 868300000\r\n")[0] == "attente"
+
+
+def test_flipper_carrier_confirms_stops_and_counts_budget():
+    port = FakeFlipperPort()
+    ledger = DutyLedger()
+    done = []
+    tx = fw.FlipperCarrier(lambda: port, ledger)
+    tx.start(868.3e6, 0.3, on_done=done.append)
+    tx.wait(5)
+    assert done == ["Émission du Flipper terminée."] and port.closed
+    assert b"subghz tx_carrier 868300000\r" in port.written
+    assert port.written[-1] == fw.ETX                     # Ctrl+C à la fin
+    assert 0.2 < ledger.used_s("868.0") < 1.5
+    # Budget de 1 % propre au Flipper : 36 s par heure
+    ledger.record("868.0", time.time() - 40, 35)
+    with pytest.raises(CarrierRefused, match="épuisé"):
+        tx.start(868.3e6, 5)
+
+
+def test_flipper_refusals_emit_nothing_and_count_nothing():
+    for answer, word in (("This frequency can only be used for RX in your settings/region\r\n", "région"),
+                         ("Cmd list:\r\n\tchat <frequency>\r\n", "Debug")):
+        port = FakeFlipperPort(answer)
+        ledger = DutyLedger()
+        done = []
+        tx = fw.FlipperCarrier(lambda: port, ledger)
+        tx.start(868.3e6, 5, on_done=done.append)
+        tx.wait(5)
+        assert word in done[0] and "Rien n'a été émis" in done[0]
+        assert ledger.used_s("868.0") == 0 and not tx.started_at
+
+
+def test_flipper_without_answer_is_cancelled_and_counted():
+    port = FakeFlipperPort("")
+    ledger = DutyLedger()
+    done = []
+    tx = fw.FlipperCarrier(lambda: port, ledger)
+    fw_timeout, fw.START_TIMEOUT_S = fw.START_TIMEOUT_S, 0.2
+    try:
+        tx.start(869.525e6, 5, on_done=done.append)
+        tx.wait(5)
+    finally:
+        fw.START_TIMEOUT_S = fw_timeout
+    assert "pas confirmé" in done[0] and port.written[-1] == fw.ETX
+    assert ledger.used_s("869.4") > 0.1     # compté par prudence
+
+
+# -- M5StickC : balise de test -----------------------------------------------------
+from hackrf_spectra.hw.m5stick_beacon import BeaconController, BeaconError, beacon_command  # noqa: E402
+
+HELLO_B = (b'{"format":"hackrf-spectra-balise","version":1,"materiel":"M5StickC Plus","nom":"OSE-TEST-1A2B",'
+           b'"wifi_mac":"24:0A:C4:00:1A:2B","ble_mac":"24:0A:C4:00:1A:2D"}\n')
+ON_B = (b'{"type":"balise","etat":"on","mode":"tout","nom":"OSE-TEST-1A2B","canal":6,"duree_s":600,'
+        b'"wifi_mac":"24:0A:C4:00:1A:2B","ble_mac":"24:0A:C4:00:1A:2D","wifi_dbm":2,"ble_dbm":0}\n')
+
+
+class FakeBeaconPort:
+    def __init__(self):
+        self.written = []
+        self.out = b""
+        self.closed = False
+
+    def write(self, data):
+        self.written.append(data.decode())
+        if data == b"INFO\n":
+            self.out += HELLO_B
+        elif data.startswith(b"BALISE"):
+            self.out += ON_B
+        elif data == b"STOP\n":
+            self.out += b'{"type":"balise","etat":"off","raison":"stop"}\n'
+
+    def read(self, n):
+        out, self.out = self.out[:n], self.out[n:]
+        return out
+
+    def close(self):
+        self.closed = True
+
+
+def test_beacon_commands_are_locked():
+    assert beacon_command("WIFI", 10) == "BALISE WIFI 10"
+    for mode, minutes in (("WIFI", 0), ("WIFI", 31), ("DEAUTH", 5), ("BLE", -1)):
+        with pytest.raises(BeaconError):
+            beacon_command(mode, minutes)
+    bc = BeaconController(FakeBeaconPort())
+    with pytest.raises(BeaconError):
+        bc.send("WIFI.mode(AP)")
+
+
+def test_beacon_controller_reads_events():
+    now = [100.0]
+    bc = BeaconController(FakeBeaconPort(), clock=lambda: now[0])
+    bc.feed(b"m5stick : ligne lisible\n" + HELLO_B)
+    assert bc.hello["nom"] == "OSE-TEST-1A2B"
+    bc.feed(ON_B[:30])
+    assert not bc.active
+    bc.feed(ON_B[30:] + b'{"type":"etat","reste_s":540}\n')
+    assert bc.active and bc.remaining_s == 540
+    now[0] = 160.0
+    bc.feed(b'{"type":"balise","etat":"off","raison":"fin"}\n')
+    assert not bc.active and bc.stopped_at - bc.started_at == 60
+    d = bc.describe()
+    assert "OSE-TEST-1A2B" in d and "24:0A:C4:00:1A:2B 2 dBm" in d and "arrêt : fin" in d
+    other = BeaconController(FakeBeaconPort())
+    other.feed(b'{"format":"hackrf-spectra-scanner","version":1}\n')
+    assert "m5stick-balise" in other.error
+
+
+def test_dialog_flipper_and_beacon_are_visible_and_logged(tmp_path):
+    _app()
+    from PySide6 import QtCore
+
+    from hackrf_spectra.ui.stimulation_dialog import (FLIPPER_LEDGER_KEY, LOG_NAME, TAB_BEACON, TAB_FLIPPER,
+                                                      StimulationDialog)
+
+    settings = QtCore.QSettings(str(tmp_path / "r.ini"), QtCore.QSettings.IniFormat)
+    fport, bport = FakeFlipperPort(), FakeBeaconPort()
+    state = {"calls": []}
+    dlg = StimulationDialog(mission_info=lambda: (tmp_path, "Direction"), is_running=lambda: True,
+                            set_running=lambda on: state["calls"].append(on) or True, settings=settings,
+                            flipper_port_factory=lambda name: fport, beacon_port_factory=lambda name: bport,
+                            port_lister=lambda: [("COM5", "Flipper"), ("COM6", "USB Serial")])
+    dlg.tabs.setCurrentIndex(TAB_FLIPPER)
+    assert dlg.tx_header.isVisibleTo(dlg) and not dlg.flipper_button.isEnabled()
+    assert "avertissement" in dlg.transmit_flipper()
+    dlg.consent_check.setChecked(True)
+    assert dlg.flipper_freq_spin.minimum() > 868.0 and dlg.flipper_freq_spin.maximum() < 868.6
+    dlg.flipper_duration_spin.setValue(1)
+    assert dlg.transmit_flipper() == ""
+    assert "FLIPPER" in dlg.tx_banner.text() and dlg.tx_banner.isVisibleTo(dlg)
+    _wait(dlg, lambda: not dlg.flipper_tx.active)
+    assert state["calls"] == []                          # la réception HackRF n'est jamais coupée
+    assert "FLIPPER" not in dlg.tx_banner.text()
+    assert "868.0" in settings.value(FLIPPER_LEDGER_KEY)
+    # Balise
+    dlg.tabs.setCurrentIndex(TAB_BEACON)
+    dlg.beacon_port_box.setCurrentIndex(1)
+    assert dlg.toggle_beacon_connection() == ""
+    _wait(dlg, lambda: dlg.beacon.hello is not None)
+    assert "Rien n'est émis" in dlg.beacon_status.text()
+    dlg.beacon_mode_box.setCurrentIndex(2)
+    assert dlg.start_beacon() == ""
+    assert "BALISE TOUT 10\n" in bport.written
+    _wait(dlg, lambda: dlg.beacon.active)
+    dlg.refresh()
+    assert "M5STICKC" in dlg.tx_banner.text()
+    dlg.stop_beacon()
+    _wait(dlg, lambda: "éteinte" in dlg.beacon_status.text())
+    log = (tmp_path / LOG_NAME).read_text(encoding="utf-8-sig")
+    assert "Direction;Porteuse Flipper;868,300 MHz" in log
+    assert "Direction;Balise M5StickC;OSE-TEST-1A2B, mode tout" in log
+    assert not dlg.tx_banner.isVisibleTo(dlg)
+    _dispose(dlg)
+    assert bport.closed

@@ -96,7 +96,8 @@ Arrêter la réception (ou passer en mode zoom) termine le relevé en cours : ce
 reçu est enregistré.
 
 Le logiciel reçoit. Il n'émet que si vous le demandez dans le menu « Stimulation »
-(porteuse de réveil, balayage de porteuses, signal de test d'antenne) : une raie très faible (ampli RF coupé, −13 dBm au plus), quelques
+(porteuse de réveil, balayage de porteuses, signal de test d'antenne ; porteuse du Flipper en
+868–870 MHz ; balise M5StickC à 2,4 GHz) : une raie très faible (ampli RF coupé, −13 dBm au plus), quelques
 secondes, et seulement dans les bandes libres (433, 434, 868–870 MHz, 2,4 GHz) avec le
 temps d'émission par heure autorisé par l'Arcep. Voir [`docs/stimulation.md`](docs/stimulation.md).
 
@@ -200,6 +201,12 @@ Menu « Stimulation » :
 - **Signal de test d'antenne (bandes libres)** : porteuse continue ou hachée, à recevoir
   avec un autre appareil (Flipper Zero en mode RSSI) pour vérifier une chaîne de réception,
   mesurer l'affaiblissement d'un mur ou s'entraîner à la localisation.
+- **Porteuse de réveil Flipper Zero (868–870 MHz)** : le Flipper émet pendant que le HackRF
+  continue de recevoir (commande `subghz tx_carrier`, mode Debug). Rien n'est émis si le
+  Flipper refuse.
+- **Balise de test M5StickC (Wi-Fi / Bluetooth)** : firmware `firmware/m5stick-balise`, point
+  d'accès et annonces « OSE-TEST-xxxx » à puissance réduite, 1 à 30 min, pour vérifier
+  l'inventaire et le mode localisation sur une source connue.
 
 Chaque stimulation est notée dans `stimulations.csv` du dossier de mission. Procédure et
 sources réglementaires : [`docs/stimulation.md`](docs/stimulation.md).

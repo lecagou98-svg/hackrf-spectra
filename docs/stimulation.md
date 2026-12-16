@@ -1,7 +1,8 @@
 # Stimulation : réveiller les objets dormants
 
 Menu « Stimulation » de HackRF Spectra (version 0.11.0 et suivantes ; séquences sonores,
-balayage de porteuses et signal de test d'antenne depuis la version 0.14.0).
+balayage de porteuses, signal de test d'antenne, porteuse Flipper Zero et balise M5StickC
+depuis la version 0.14.0).
 
 Toutes les émissions radio de ce menu sont **visibles** (bandeau rouge « ÉMISSION EN COURS »
 pendant qu'elles durent), **bornées dans le code** aux bandes libres, ampli RF coupé, et
@@ -225,12 +226,90 @@ estimée, pas une mesure.
 
 ---
 
+## 2 quater. Porteuse de réveil Flipper Zero (868–870 MHz)
+
+Menu « Stimulation » > « Porteuse de réveil Flipper Zero (868–870 MHz)… ». Le Flipper émet
+la porteuse **pendant que le HackRF continue de recevoir** : pas de coupure de la réception,
+donc un objet qui répond tout de suite après son réveil reste visible.
+
+**Commande utilisée.** `subghz tx_carrier <fréquence en Hz>`, vérifiée dans le code source de
+Momentum mntm-009 (`applications/main/subghz/subghz_cli.c`). Elle n'existe qu'en **mode
+Debug** (Réglages > Système > Debug : ON, déjà nécessaire pour le niveau RSSI), émet une
+porteuse non modulée et s'arrête par Ctrl+C, que le logiciel envoie à l'échéance.
+
+**Bandes.** Seulement 868,000–868,600, 869,400–869,650 et 869,700–870,000 MHz. La puissance
+du Flipper n'est pas réglable par cette commande : son préréglage met la puce CC1101 à 0xC0,
+noté « 12 dBm » dans le code de Momentum (`lib/subghz/devices/cc1101_configs.c`), soit
+environ 16 mW à la sortie de la puce (valeur du firmware, non mesurée). C'est plus que les
+10 mW de la bande 433 MHz, mais moins que les 25 mW de 868,0–868,6 et 869,7–870,0 MHz et les
+500 mW de 869,4–869,65 MHz. Pour 433 MHz, utilisez la porteuse HackRF.
+
+**Limites.** 30 s au plus par émission ; temps d'émission par heure compté **séparément pour
+le Flipper** (le coefficient d'utilisation s'applique à chaque appareil : 36 s par heure en
+868,0–868,6 MHz). Le temps n'est compté que si le Flipper a confirmé l'émission
+(« Transmitting at frequency… ») ; sans réponse dans les 2,5 s, la commande est annulée par
+Ctrl+C et le temps écoulé est quand même compté, par prudence.
+
+**Repli.** Si le Flipper répond qu'il ne peut que recevoir sur cette fréquence (réglage de
+région du firmware), ou si la commande est inconnue (mode Debug désactivé), **rien n'est émis**
+et le message le dit : utilisez alors la porteuse HackRF.
+
+**Procédure.**
+
+1. Fermez le panneau Flipper du logiciel et l'appli Sub-GHz du Flipper (un seul programme à la
+   fois sur le port USB).
+2. Lancez le balayage de réception du HackRF sur 860–875 MHz (relevé CONTROLE).
+3. Onglet « Flipper » : port du Flipper, bande, fréquence (868,300 MHz par défaut), 5 s.
+4. « Émettre avec le Flipper ». Le bandeau rouge « FLIPPER, ÉMISSION EN COURS » reste affiché
+   pendant l'émission. Votre porteuse apparaît dans le balayage : c'est normal. Regardez ce
+   qui apparaît **ailleurs** pendant et juste après.
+
+---
+
+## 2 quinquies. Balise de test M5StickC (Wi-Fi / Bluetooth 2,4 GHz)
+
+Menu « Stimulation » > « Balise de test M5StickC (Wi-Fi / Bluetooth)… ». Une source 2,4 GHz
+**connue**, pour vérifier pendant une OSE que l'inventaire des appareils la retrouve et pour
+s'entraîner au mode localisation.
+
+**Firmware.** `firmware/m5stick-balise/m5stick-balise.ino`, à téléverser à la place du scanner
+avec la même procédure (fiche OSE, section 9.4). Le M5StickC ne peut pas être scanner et
+balise à la fois : pour revenir au scanner, téléversez à nouveau `firmware/m5stick-scanner`.
+
+**Ce qu'il émet, et seulement sur commande du logiciel :**
+
+- Wi-Fi : un point d'accès « OSE-TEST-xxxx » (xxxx = fin de son adresse), canal 6, mot de
+  passe aléatoire (personne ne peut s'y connecter), puissance réglée à 2 dBm ;
+- Bluetooth : des annonces non connectables « OSE-TEST-xxxx » toutes les 100 ms, 0 dBm ;
+- ou les deux. Durée 1 à 30 minutes, arrêt automatique. **LED rouge allumée** pendant toute
+  l'émission. Au démarrage, il n'émet rien.
+
+Bande 2400–2483,5 MHz, transmission de données à large bande : 100 mW PIRE au plus (décision
+Arcep n° 2014-1263 modifiée). Les puissances réglées sont celles demandées au circuit ESP32
+par le firmware, non mesurées.
+
+**Procédure.**
+
+1. Branchez le M5StickC (firmware balise), onglet « Balise M5StickC », choisissez le port,
+   « Connecter ». Le logiciel affiche son nom et ses adresses Wi-Fi et Bluetooth : rien n'est
+   encore émis.
+2. Choisissez Wi-Fi, Bluetooth ou les deux, la durée, puis « Allumer la balise ». Bandeau
+   rouge « M5STICKC, BALISE EN COURS » dans la fenêtre.
+3. Vérifiez : le Pineapple (Recon) doit lister le point d'accès « OSE-TEST-xxxx », l'appli
+   WiGLE l'appareil Bluetooth ; en mode localisation, la jauge doit monter quand vous vous en
+   approchez.
+4. « Éteindre » ou fin de la durée. Ses adresses sont notées dans `stimulations.csv` : ne la
+   confondez pas avec un appareil du client dans l'inventaire.
+
+---
+
 ## 3. Traçabilité
 
 Chaque stimulation est ajoutée à `stimulations.csv` dans le dossier de mission (séparateur
 « ; », s'ouvre dans Excel) : date et heure, zone, type (Acoustique, Séquence sonore,
-Porteuse HackRF, Balayage de porteuses, Signal de test HackRF), détail (son, volume, rythme ;
-étapes de la séquence ; ou fréquence, gain, bande, hachage) et durée réelle.
+Porteuse HackRF, Balayage de porteuses, Signal de test HackRF, Porteuse Flipper, Balise
+M5StickC), détail (son, volume, rythme ; étapes de la séquence ; fréquence, gain, bande,
+hachage ; nom et adresses de la balise) et durée réelle.
 
 ---
 
@@ -244,6 +323,10 @@ Porteuse HackRF, Balayage de porteuses, Signal de test HackRF), détail (son, vo
   valeurs de ces bandes y sont inchangées :
   https://www.arcep.fr/uploads/tx_gspublication/consultation-projdec-condition-utilisation-frequences-dispositifs-courte-portee-sept2026.pdf
 - CEPT, recommandation ERC/REC 70-03 (édition de juin 2024), annexe 1.
+- Momentum Firmware mntm-009 (Flipper Zero), `applications/main/subghz/subghz_cli.c`
+  (commande `tx_carrier`, mode Debug, messages) et `lib/subghz/devices/cc1101_configs.c`
+  (table de puissance 0xC0, « 12dBm ») :
+  https://github.com/Next-Flip/Momentum-Firmware/tree/mntm-009
 - Great Scott Gadgets, documentation HackRF One, « Typical maximum transmit power » et
   « Setting Gain Controls » (ampli RF environ 11 dB, gain IF d'émission 0–47 dB) :
   https://hackrf.readthedocs.io
