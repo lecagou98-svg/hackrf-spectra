@@ -200,6 +200,7 @@ Organisation du code :
 | `src/hackrf_spectra/dsp/sweep.py` | Balayage natif : plan, décodage des blocs, assemblage |
 | `src/hackrf_spectra/dsp/detection.py` | Plancher de bruit, détection, suivi, persistance |
 | `src/hackrf_spectra/dsp/bandplan.py` | Plan de bandes français indicatif, plan T6 |
+| `src/hackrf_spectra/dsp/signatures.py` | Bibliothèque de signatures (« Ressemble à ») |
 | `src/hackrf_spectra/hw/sweep_source.py` | Sources de balayage HackRF et simulée |
 | `src/hackrf_spectra/io/sweep_csv.py` | Lecture/écriture CSV au format `hackrf_sweep` |
 | `src/hackrf_spectra/mission/` | Mission OSE : relevés, liste blanche, comparaison, image, échange Intelliris |
@@ -247,6 +248,11 @@ Organisation du code :
   20 MHz (début de bloc probablement pas stabilisé après le changement de fréquence).
   Des détections rares peuvent subsister dans les premières cases d'un pas : la liste
   les signale « début de pas : artefact possible ».
+- La colonne **« Ressemble à (indicatif) »** compare chaque signal à une bibliothèque
+  de signatures (DECT, Bluetooth, Wi-Fi, 2G/4G/5G, babyphones, micros FM, 433/868 MHz…)
+  d'après sa bande, sa largeur et son activité (continu ou salves), avec une confiance
+  faible, moyenne ou forte. Ce n'est jamais un statut : la liste blanche et la
+  comparaison restent seules à décider. Détail et sources : `docs/signatures.md`.
 - La détection compare chaque case au niveau médian du bruit local. Avec des cases
   fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
   (valeur affichée dans le panneau).
@@ -279,6 +285,14 @@ Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
 
 Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
 en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).
+
+### Chronologie par pièce et alertes
+
+Le panneau « Chronologie par pièce » (onglet à côté de Mission OSE, menu Affichage) réunit
+sur un seul fil les détections du HackRF, du Pineapple, du M5StickC, du Coconut, de WiGLE et
+du Flipper Zero, et alerte (bip, bandeau rouge, barre d'état) à la première apparition d'un
+émetteur hors liste blanche et absent de l'empreinte de référence de la pièce. Voir
+[docs/chronologie-pieces.md](docs/chronologie-pieces.md).
 
 ## Licence
 
