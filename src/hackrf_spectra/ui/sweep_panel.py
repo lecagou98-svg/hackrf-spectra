@@ -11,6 +11,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..dsp.bandplan import PRESETS, SCAN_PLANS, T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, ScanPlan, band_name
+from ..dsp.signatures import best_label, describe, resemblances
 from ..dsp.detection import Persistence, SignalTracker, detect, noise_floor, noise_guard_db
 from ..dsp.sweep import (SWEEP_FREQ_MAX_MHZ, TUNE_STEP_MHZ, SweepFrame, SweepPlan, analysis_frames,
                          burst_intercept_probability, repeated_intercept_probability)
@@ -29,8 +30,10 @@ NO_DATA_DB = -140.0
 STEP_EDGE_NOTE = "⚠ début de pas : artefact possible"
 
 COLUMNS = ("Fréquence (MHz)", "Crête (dB)", "Actuel (dB)", "Marge (dB)", "Largeur (kHz)",
-           "Vu (fois)", "Activité", "Première", "Dernière", "Comparaison", "Bande (indicatif)")
+           "Vu (fois)", "Activité", "Première", "Dernière", "Comparaison", "Ressemble à (indicatif)",
+           "Bande (indicatif)")
 STATUS_COL = COLUMNS.index("Comparaison")
+SIGNATURE_COL = COLUMNS.index("Ressemble à (indicatif)")
 BAND_COL = COLUMNS.index("Bande (indicatif)")
 ROW_COLORS = {SUSPECT: QtGui.QColor(239, 83, 80, 90), LEGITIME: QtGui.QColor(102, 187, 106, 70)}
 
@@ -492,7 +495,9 @@ class SweepPanel(QtCore.QObject):
             values = (f"{s.freq_hz / 1e6:.4f}", f"{s.max_db:.1f}",
                       f"{s.level_db:.1f}" if s.present else "—", margin, f"{s.width_hz / 1e3:.0f}",
                       str(s.hits), _pct(s.occupancy) if s.occupancy > 0.0005 else "< 0,1 %", _fmt_time(s.first_seen), _fmt_time(s.last_seen),
-                      compare, self._band_text(s.freq_hz))
+                      compare, "", self._band_text(s.freq_hz))
+            found = self.signal_resemblances(s)
+            values = values[:SIGNATURE_COL] + (best_label(found),) + values[SIGNATURE_COL + 1:]
             color = ROW_COLORS.get(status)
             for c, v in enumerate(values):
                 item = self.table.item(r, c)
@@ -503,6 +508,14 @@ class SweepPanel(QtCore.QObject):
                 item.setData(QtCore.Qt.UserRole, s.freq_hz)
                 item.setData(QtCore.Qt.UserRole + 1, s.width_hz)
                 item.setBackground(color if color is not None else QtGui.QBrush())
+                if c == SIGNATURE_COL:
+                    item.setToolTip(describe(found))
+
+    def signal_resemblances(self, s):
+        """Signatures connues ressemblant à un signal suivi (aide au tri, jamais un statut)."""
+        plan = self.source.plan if self.source is not None else None
+        return resemblances(s.freq_hz, s.width_hz, s.occupancy, s.seen_since,
+                            float(plan.bin_width) if plan is not None else 0.0)
 
     def signal_status(self, freq_hz: float, level_db: float, width_hz: float) -> tuple[str, str]:
         """Statut (LEGITIME / SUSPECT / INCONNU) d'après la liste blanche et la référence affichée."""
