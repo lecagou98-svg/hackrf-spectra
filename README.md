@@ -85,9 +85,12 @@ Mission OSE (panneau de droite, relevés en mode balayage) :
 - `synthese-signaux.csv` (séparateur « ; », s'ouvre dans Excel) : tous les signaux de
   tous les relevés, pour le rapport.
 - **Export pour Intelliris** : dossier `paquet-intelliris_…` avec `manifeste.json`
-  (format `hackrf-spectra-releves` v1, dates ISO avec fuseau, SHA-256 de chaque
-  fichier), les PNG et les CSV de crête. Dans Intelliris : « Importer des relevés »,
-  puis sélectionner tous les fichiers du dossier.
+  (format `hackrf-spectra-releves`, dates ISO avec fuseau, SHA-256 de chaque
+  fichier), les PNG et les CSV de crête. Le manifeste reprend aussi, par zone, les
+  détections Wi-Fi et Bluetooth de l'inventaire et les télécommandes Sub-GHz décodées
+  par le Flipper (version 2 du format ; case à décocher pour un Intelliris ancien, qui
+  ne lit que la version 1). Dans Intelliris : « Importer des relevés », puis
+  sélectionner tous les fichiers du dossier.
 
 Arrêter la réception (ou passer en mode zoom) termine le relevé en cours : ce qui a été
 reçu est enregistré.
@@ -285,6 +288,13 @@ Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
 
 Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
 en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).
+
+### Mode localisation (jauge et bip)
+
+Menu **Matériel > Mode localisation** (Ctrl+L) : grande jauge, tendance et bip dont la
+hauteur et la cadence montent avec le niveau, pour repérer un émetteur à l'antenne en se
+déplaçant. Sources : fréquence d'écoute du HackRF, appareil Wi-Fi/BLE vu par le M5StickC
+Plus, point d'accès vu par le Pineapple. Voir [docs/mode-localisation.md](docs/mode-localisation.md).
 
 ### Chronologie par pièce et alertes
 

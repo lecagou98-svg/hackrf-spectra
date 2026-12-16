@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import re
 import statistics
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -153,3 +154,112 @@ def estimate_clock_offset(data: dict, now: float, threshold_s: float = 120.0) ->
     recent = sorted(times)[-max(1, len(times) // 4):]
     offset = statistics.median(recent) - now
     return offset if abs(offset) > threshold_s else None
+
+
+TRACK_SCAN_S = 600     # scan Recon relancé à la fin de chaque période tant que le suivi tourne
+TRACK_POLL_S = 2.0
+
+
+class ReconTracker:
+    """Mode localisation : signal des points d'accès en continu, par un scan Recon long
+    dont les résultats sont relus toutes les ``TRACK_POLL_S`` secondes.
+
+    Une mesure n'est retenue que si le « vu à » (``last_seen``) du point d'accès a changé :
+    sinon c'est la même valeur relue, pas une nouvelle réception. Mêmes appels que
+    ``run_recon`` (réception seule). Le Pineapple ne donne pas de signal pour les clients.
+    """
+
+    def __init__(self, client: PineappleClient, band: str = "2", clock: Callable[[], float] = time.time,
+                 sleep: Callable[[float], None] = time.sleep, poll_s: float = TRACK_POLL_S):
+        self.client = client
+        self.band = band
+        self.clock = clock
+        self.sleep = sleep
+        self.poll_s = poll_s
+        self.error = ""
+        self.status = ""
+        self.polls = 0
+        self.aps: dict[str, dict] = {}                    # BSSID → {"ssid", "channel", "signal", "t"}
+        self.lines: list[tuple[float, str, float]] = []    # (heure PC, BSSID, signal dBm)
+        self._seen: dict[str, object] = {}
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self, username: str, password: str) -> None:
+        def work():
+            try:
+                self.status = "Connexion au Pineapple…"
+                self.client.login(username, password)
+                self._loop()
+            except PineappleError as exc:
+                self.error = str(exc)
+        self._thread = threading.Thread(target=work, name="pineapple-suivi", daemon=True)
+        self._thread.start()
+
+    @property
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=15)
+            self._thread = None
+
+    def _loop(self) -> None:
+        failures = 0
+        while not self._stop.is_set():
+            scan_id = self.client.start_scan(TRACK_SCAN_S, self.band)
+            self.status = "Scan Recon en cours (suivi des points d'accès)…"
+            while not self._stop.is_set():
+                self.sleep(self.poll_s)
+                if self._stop.is_set():
+                    break
+                st = self.client.status()
+                if scan_id is None and isinstance(st.get("scanID"), (int, float)):
+                    scan_id = int(st["scanID"])
+                if scan_id is not None:
+                    try:
+                        self.ingest(self.client.scan(scan_id))
+                        failures = 0
+                    except PineappleError as exc:
+                        failures += 1
+                        if failures >= 3:
+                            self.status = f"Résultats illisibles pendant le scan ({exc})"
+                if not st.get("scanRunning", False):
+                    break
+            if self._stop.is_set():
+                try:
+                    self.client.stop_scan()
+                except PineappleError:
+                    pass
+
+    def ingest(self, data: dict) -> None:
+        now = self.clock()
+        self.polls += 1
+        with self._lock:
+            for ap in data.get("APResults") or []:
+                if not isinstance(ap, dict):
+                    continue
+                bssid = str(ap.get("bssid") or "").upper()
+                sig = ap.get("signal")
+                if not bssid or not isinstance(sig, (int, float)) or isinstance(sig, bool):
+                    continue
+                stamp = ap.get("last_seen")
+                prev = self.aps.get(bssid)
+                if prev is None:
+                    new = True
+                elif stamp is None:   # pas de « vu à » : seul un changement de valeur compte
+                    new = prev["signal"] != float(sig)
+                else:
+                    new = self._seen.get(bssid) != stamp
+                self._seen[bssid] = stamp
+                self.aps[bssid] = {"ssid": str(ap.get("ssid") or ""), "channel": ap.get("channel"),
+                                   "signal": float(sig), "t": now if new else self.aps[bssid]["t"]}
+                if new:
+                    self.lines.append((now, bssid, float(sig)))
+
+    def snapshot(self) -> tuple[dict[str, dict], list[tuple[float, str, float]]]:
+        with self._lock:
+            return {k: dict(v) for k, v in self.aps.items()}, list(self.lines)

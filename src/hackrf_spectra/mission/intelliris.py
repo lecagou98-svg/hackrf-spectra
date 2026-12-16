@@ -1,8 +1,12 @@
-"""Échange par fichiers avec Intelliris Gestion (format v1, docs/RELEVES-RF.md d'Intelliris).
+"""Échange par fichiers avec Intelliris Gestion (docs/RELEVES-RF.md d'Intelliris).
 
-- Intelliris → analyseur : « fiche de mission » JSON (``intelliris-fiche-mission-rf``).
+- Intelliris → analyseur : « fiche de mission » JSON (``intelliris-fiche-mission-rf``, version 1).
 - Analyseur → Intelliris : « paquet de relevés » = un dossier avec ``manifeste.json``
   (``hackrf-spectra-releves``) et les PNG / CSV qu'il cite, chacun avec son SHA-256.
+  Version 1 : relevés spectraux seulement. Version 2 : en plus, ``detections`` = les
+  appareils Wi-Fi / Bluetooth (Pineapple, M5StickC, Coconut, WiGLE) et les télécommandes
+  ou capteurs Sub-GHz décodés par le Flipper, par zone. Un paquet sans détection reste
+  en version 1, lisible par un Intelliris qui ne connaît pas la version 2.
 
 Les règles d'Intelliris sont reprises ici pour refuser un paquet invalide avant
 l'import (Intelliris refuse tout le paquet à la moindre erreur).
@@ -20,7 +24,8 @@ from typing import Optional, Sequence
 
 MISSION_FORMAT = "intelliris-fiche-mission-rf"
 MANIFEST_FORMAT = "hackrf-spectra-releves"
-FORMAT_VERSION = 1
+FORMAT_VERSION = 1          # fiche de mission ; manifeste sans détection
+DETECTIONS_VERSION = 2      # manifeste avec détections
 MANIFEST_NAME = "manifeste.json"
 
 SURVEY_TYPES = {
@@ -30,6 +35,14 @@ SURVEY_TYPES = {
     "LOCALISATION": "Localisation d'un signal",
 }
 SIGNAL_STATUSES = ("LEGITIME", "SUSPECT", "INCONNU")
+DETECTION_TECHNOS = {
+    "WIFI_AP": "Wi-Fi (point d'accès)",
+    "WIFI_CLIENT": "Wi-Fi (appareil client)",
+    "BT": "Bluetooth classique",
+    "BLE": "Bluetooth basse consommation",
+    "SUBGHZ": "Sub-GHz (télécommande, capteur)",
+}
+MAX_DETECTIONS = 5000
 
 MAX_SURVEYS = 100
 MAX_SIGNALS = 200
@@ -117,11 +130,19 @@ def is_plain_file_name(name: str) -> bool:
 def validate_manifest(m: dict) -> list[str]:
     """Contrôles d'Intelliris (src/lib/inspections/rf.ts, parseRfManifest) ; liste vide = valide."""
     errors: list[str] = []
-    if m.get("format") != MANIFEST_FORMAT or m.get("version") != FORMAT_VERSION:
+    version = m.get("version")
+    if m.get("format") != MANIFEST_FORMAT or version not in (FORMAT_VERSION, DETECTIONS_VERSION):
         return ["format ou version du manifeste"]
     releves = m.get("releves")
-    if not isinstance(releves, list) or not 1 <= len(releves) <= MAX_SURVEYS:
-        return [f"1 à {MAX_SURVEYS} relevés par manifeste"]
+    detections = m.get("detections")
+    if version == FORMAT_VERSION and detections is not None:
+        return ["détections : version 2 du manifeste nécessaire"]
+    if detections is not None and (not isinstance(detections, list) or len(detections) > MAX_DETECTIONS):
+        return [f"détections : liste de {MAX_DETECTIONS} au plus"]
+    low = 0 if version == DETECTIONS_VERSION and detections else 1
+    if not isinstance(releves, list) or not low <= len(releves) <= MAX_SURVEYS:
+        return [f"{low} à {MAX_SURVEYS} relevés par manifeste"]
+    errors += validate_detections(detections or [])
     seen: set[str] = set()
     for k, r in enumerate(releves, 1):
         w = f"relevé {k}"
@@ -173,30 +194,78 @@ def validate_manifest(m: dict) -> list[str]:
     return errors
 
 
+def validate_detections(detections: Sequence) -> list[str]:
+    """Contrôles d'Intelliris sur les détections (parseRfManifest, version 2)."""
+    errors: list[str] = []
+    keys: set[tuple] = set()
+    for k, d in enumerate(detections, 1):
+        w = f"détection {k}"
+        if not isinstance(d, dict):
+            errors.append(f"{w} : contenu")
+            continue
+        for name, maxlen in (("zone", MAX_ZONE_CHARS), ("source", 100), ("identifiant", 200)):
+            if not isinstance(d.get(name), str) or not d[name].strip() or len(d[name]) > maxlen:
+                errors.append(f"{w} : {name}")
+        if d.get("technologie") not in DETECTION_TECHNOS:
+            errors.append(f"{w} : technologie")
+        if d.get("statut") not in SIGNAL_STATUSES:
+            errors.append(f"{w} : statut")
+        if not isinstance(d.get("premierVu"), str) or not ISO_RE.match(d["premierVu"]):
+            errors.append(f"{w} : premierVu sans fuseau")
+        if d.get("dernierVu") is not None and (not isinstance(d["dernierVu"], str) or not ISO_RE.match(d["dernierVu"])):
+            errors.append(f"{w} : dernierVu sans fuseau")
+        for name in ("frequenceHz", "niveauDbm"):
+            v = d.get(name)
+            if v is not None and (not isinstance(v, (int, float)) or isinstance(v, bool)):
+                errors.append(f"{w} : {name}")
+        f = d.get("frequenceHz")
+        if isinstance(f, (int, float)) and not 0 <= f <= MAX_FREQUENCY_HZ:
+            errors.append(f"{w} : frequenceHz")
+        n = d.get("observations")
+        if n is not None and (not isinstance(n, int) or isinstance(n, bool) or n < 1):
+            errors.append(f"{w} : observations")
+        for name, maxlen in (("nom", 200), ("fabricant", 200), ("commentaire", 500)):
+            if d.get(name) is not None and (not isinstance(d[name], str) or len(d[name]) > maxlen):
+                errors.append(f"{w} : {name}")
+        key = (str(d.get("zone", "")).strip().lower(), d.get("technologie"), str(d.get("identifiant", "")).strip().lower())
+        if key in keys:
+            errors.append(f"{w} : en double (même zone, technologie et identifiant)")
+        keys.add(key)
+    return errors
+
+
 def build_manifest(surveys: Sequence[dict], software_version: str, device: Optional[dict],
-                   sheet: Optional[MissionSheet]) -> dict:
-    """Manifeste à partir de relevés déjà au format d'échange (``fichiers`` avec ``sha256``)."""
-    m: dict = {"format": MANIFEST_FORMAT, "version": FORMAT_VERSION,
+                   sheet: Optional[MissionSheet], detections: Sequence[dict] = ()) -> dict:
+    """Manifeste à partir de relevés déjà au format d'échange (``fichiers`` avec ``sha256``).
+
+    Version 1 sans détection, version 2 avec.
+    """
+    m: dict = {"format": MANIFEST_FORMAT, "version": DETECTIONS_VERSION if detections else FORMAT_VERSION,
                "logiciel": {"nom": "hackrf-spectra", "version": software_version}}
     if device:
         m["materiel"] = {k: v for k, v in device.items() if isinstance(v, str) and v and v != "-"}
     if sheet is not None:
         m["mission"] = {"dossier": sheet.dossier, "fiche": sheet.fiche}
     m["releves"] = list(surveys)
+    if detections:
+        m["detections"] = list(detections)
     return m
 
 
 def export_package(dest: str | Path, surveys: Sequence[tuple[dict, dict[str, Path]]], software_version: str,
-                   device: Optional[dict], sheet: Optional[MissionSheet]) -> Path:
+                   device: Optional[dict], sheet: Optional[MissionSheet], detections: Sequence[dict] = ()) -> Path:
     """Copie les fichiers dans ``dest`` (créé, doit être vide) et écrit ``manifeste.json``.
 
     ``surveys`` : pour chaque relevé, la partie « relevé » du manifeste (sans ``fichiers``)
     et les fichiers à joindre par rôle (``{"IMAGE": chemin_png, "DONNEES": chemin_csv}``).
-    Les empreintes sont calculées sur les copies.
+    Les empreintes sont calculées sur les copies. ``detections`` : appareils détectés
+    (format v2), déjà au format d'échange.
     """
     dest = Path(dest)
-    if not surveys:
-        raise ValueError("aucun relevé à exporter")
+    if not surveys and not detections:
+        raise ValueError("aucun relevé ni aucune détection à exporter")
+    if len(detections) > MAX_DETECTIONS:
+        raise ValueError(f"{MAX_DETECTIONS} détections au plus par paquet")
     if len(surveys) > MAX_SURVEYS:
         raise ValueError(f"{MAX_SURVEYS} relevés au plus par paquet")
     total = 0
@@ -227,7 +296,7 @@ def export_package(dest: str | Path, surveys: Sequence[tuple[dict, dict[str, Pat
             shutil.copy2(src, target)
             entry["fichiers"].append({"nom": target.name, "role": role, "sha256": sha256_file(target)})
         entries.append(entry)
-    manifest = build_manifest(entries, software_version, device, sheet)
+    manifest = build_manifest(entries, software_version, device, sheet, detections)
     errors = validate_manifest(manifest)
     if errors:
         raise ValueError("manifeste invalide : " + " ; ".join(errors[:5]))

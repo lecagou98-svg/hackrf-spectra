@@ -1,6 +1,6 @@
 # Stimulation : réveiller les objets dormants
 
-Menu « Stimulation » de HackRF Spectra (version 0.10.0 et suivantes).
+Menu « Stimulation » de HackRF Spectra (version 0.11.0 et suivantes).
 
 Un objet caché peut rester silencieux pendant tout le contrôle : il n'émet que lorsqu'il
 « entend » quelque chose. La stimulation provoque ce réveil pendant que le balayage tourne,

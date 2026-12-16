@@ -73,6 +73,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._audio_factory = audio_factory or AudioOutput
         self.audio: Optional[AudioOutput] = None
         self.listener: Optional[Listener] = None
+        self.locator = None   # fenêtre « Mode localisation », créée à la première ouverture
         self._level_t = 0.0
         self._audio_error = ""
         self._last_channel = None
@@ -334,8 +335,38 @@ class MainWindow(QtWidgets.QMainWindow):
         flipper.triggered.connect(self._show_flipper)
         iq = self.hardware_menu.addAction("Capture IQ du PortaPack (carte SD)…")
         iq.triggered.connect(self._choose_capture_source)
+        self.hardware_menu.addSeparator()
+        loc = self.hardware_menu.addAction("Mode localisation (jauge et bip)…")
+        loc.setShortcut(QtGui.QKeySequence("Ctrl+L"))
+        loc.triggered.connect(self.open_locator)
         self._build_stimulation_menu()
         self._build_help_menu()
+
+    def open_locator(self):
+        """Fenêtre non modale : reste ouverte pendant qu'on règle l'écoute ou le spectre."""
+        if self.locator is None:
+            from .locator_window import LocatorWindow
+
+            self.locator = LocatorWindow(self, self.listen, hackrf_hint=self._locator_hint,
+                                         enable_hackrf=self._locator_enable_hackrf, settings=self._settings,
+                                         audio_factory=self._audio_factory)
+        self.locator.show()
+        self.locator.raise_()
+        self.locator.activateWindow()
+        return self.locator
+
+    def _locator_hint(self) -> str:
+        if self.sweep_mode:
+            return "Le bip suit la fréquence d'écoute du mode zoom : passez en mode zoom."
+        if not self.listen.enabled:
+            return "Cochez « Activer » dans « Écoute et niveau » (ou le bouton ci-contre)."
+        if not self.running:
+            return "Lancez la réception (bouton Démarrer)."
+        return self.listen.status_label.text()
+
+    def _locator_enable_hackrf(self) -> None:
+        self.mode_box.setCurrentText(MODE_ZOOM)
+        self.listen.enable_check.setChecked(True)
 
     def _build_stimulation_menu(self) -> None:
         """Menu « Stimulation » : son pour les micros VOX, porteuse courte dans les bandes libres."""
@@ -881,6 +912,8 @@ class MainWindow(QtWidgets.QMainWindow):
         if items:
             self._level_t = items[-1][0]
         self.listen.add_levels(items, self.listener.squelch_open)
+        if self.locator is not None and self.locator.isVisible():
+            self.locator.feed_hackrf(items)
         problems = [p for p in (self.listener.error, self._audio_error, self._listen_problem()) if p]
         self.listen.set_status("\n".join(problems))
 
@@ -950,6 +983,8 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self._save_settings()
+        if self.locator is not None:
+            self.locator.shutdown()
         self.mission.shutdown()
         self.flipper.shutdown()
         if self.stimulation is not None:
