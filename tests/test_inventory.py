@@ -280,7 +280,7 @@ def test_mission_import_correlation_and_export(tmp_path):
     assert len(again.inventory.observations) == len(m.inventory.observations)
 
 
-def test_export_manifest_stays_v1(tmp_path):
+def test_export_manifest_v2_with_detections(tmp_path):
     m = Mission.create(tmp_path, name="Export")
     m.import_devices(_write(tmp_path, "w.csv", WIGLE), "Bureau")
     s = _survey(signals=[{"frequenceHz": 2437e6, "niveau": -20.0, "statut": "SUSPECT", "commentaire": "x" * 480}])
@@ -290,9 +290,63 @@ def test_export_manifest_stays_v1(tmp_path):
     m.add_survey(s)
     folder = m.export()[0]
     manifest = json.loads((folder / "manifeste.json").read_text(encoding="utf-8"))
-    assert validate_manifest(manifest) == [] and manifest["version"] == 1
+    assert validate_manifest(manifest) == [] and manifest["version"] == 2
+    assert manifest["detections"] and all(d["zone"] == "Bureau" for d in manifest["detections"])
     comment = manifest["releves"][0]["signaux"][0]["commentaire"]
     assert len(comment) <= 500 and "Présents" in comment
+    # Sans les détections (Intelliris ancien) : version 1, comme avant.
+    folder = m.export(include_detections=False, when=dt.datetime(2030, 1, 1))[0]
+    manifest = json.loads((folder / "manifeste.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == 1 and "detections" not in manifest and validate_manifest(manifest) == []
+
+
+def test_detections_from_inventory_and_flipper(tmp_path):
+    m = Mission.create(tmp_path, name="Détections")
+    m.import_devices(_write(tmp_path, "recon.json", json.dumps(PINEAPPLE)), "Bureau")
+    m.import_devices(_write(tmp_path, "w.csv", WIGLE), "Salle de réunion")
+    m.add_device_whitelist(DeviceWhitelistEntry.parse("24:0A:C4:12:34:56", "Caméra du client"))
+    (m.folder / "flipper-subghz.csv").write_text(
+        "\ufeffDate et heure;Zone;Fréquence (MHz);Protocole;Détail\n"
+        "2026-12-14T09:40:00+01:00;Bureau;433,920;Nice FloR-S 52bit;Key:0x287228A2A9571 | Sn:1DC6387 Cnt:19F9 Btn:02\n"
+        "2026-12-14T09:41:00+01:00;Bureau;433,920;Nice FloR-S 52bit;Key:0x11111111 | Sn:1DC6387 Cnt:19FA Btn:02\n"
+        "2026-12-14T09:42:00+01:00;Bureau;433,920;Princeton 24bit;Key:0x00ABCD | Te:350us\n"
+        "2026-12-14T09:43:00+01:00;Couloir;868,350;Princeton 24bit;Key:0x00ABCD\n"
+        "pas une date;Bureau;433,920;X;Y\n", encoding="utf-8")
+    det = m.detections()
+    assert validate_manifest({"format": "hackrf-spectra-releves", "version": 2, "releves": [], "detections": det}) == []
+    by = {(d["zone"], d["identifiant"]): d for d in det}
+    cam = by[("Bureau", "24:0A:C4:12:34:56")]
+    assert cam["statut"] == "LEGITIME" and "Caméra du client" in cam["commentaire"]
+    assert cam["technologie"] == "WIFI_AP" and cam["fabricant"].startswith("Espressif") and cam["nom"] == "cam-4821"
+    assert cam["frequenceHz"] == 2_437_000_000 and cam["niveauDbm"] == -41 and cam["source"] == "Pineapple Recon"
+    # Code tournant : un seul appareil grâce au numéro de série.
+    nice = by[("Bureau", "Nice FloR-S 52bit Sn:1DC6387")]
+    assert nice["observations"] == 2 and nice["technologie"] == "SUBGHZ" and nice["frequenceHz"] == 433_920_000
+    assert nice["premierVu"] == "2026-12-14T09:40:00+01:00" and nice["dernierVu"] == "2026-12-14T09:41:00+01:00"
+    assert "Cnt:19FA" in nice["commentaire"] and nice["statut"] == "INCONNU"
+    assert ("Bureau", "Princeton 24bit Key:00ABCD") in by and ("Couloir", "Princeton 24bit Key:00ABCD") in by
+    # Le légitime passe après les inconnus de la même zone.
+    bureau = [d for d in det if d["zone"] == "Bureau"]
+    assert bureau[-1]["statut"] == "LEGITIME"
+    # Filtre par zone (export d'une partie des relevés).
+    assert {d["zone"] for d in m.detections({"salle de réunion"})} == {"Salle de réunion"}
+    # Paquet sans relevé : détections seules.
+    folder = m.export()[0]
+    manifest = json.loads((folder / "manifeste.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == 2 and manifest["releves"] == [] and len(manifest["detections"]) == len(det)
+    assert sorted(p.name for p in folder.iterdir()) == ["manifeste.json"]
+
+
+def test_validator_detections():
+    base = {"zone": "B", "source": "Flipper Zero", "technologie": "SUBGHZ", "identifiant": "X",
+            "premierVu": "2026-12-14T09:00:00+01:00", "statut": "INCONNU"}
+    ok = {"format": "hackrf-spectra-releves", "version": 2, "releves": [], "detections": [base]}
+    assert validate_manifest(ok) == []
+    assert validate_manifest({**ok, "version": 1}) != []  # détections refusées en v1
+    assert validate_manifest({**ok, "detections": []}) != []  # ni relevé ni détection
+    bad = {**base, "technologie": "LTE", "premierVu": "2026-12-14T09:00:00", "observations": 0}
+    assert len(validate_manifest({**ok, "detections": [bad]})) == 3
+    assert any("double" in e for e in validate_manifest({**ok, "detections": [base, dict(base, identifiant="x")]}))
 
 
 def test_old_mission_without_inventory_opens(tmp_path):

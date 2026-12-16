@@ -85,9 +85,12 @@ Mission OSE (panneau de droite, relevés en mode balayage) :
 - `synthese-signaux.csv` (séparateur « ; », s'ouvre dans Excel) : tous les signaux de
   tous les relevés, pour le rapport.
 - **Export pour Intelliris** : dossier `paquet-intelliris_…` avec `manifeste.json`
-  (format `hackrf-spectra-releves` v1, dates ISO avec fuseau, SHA-256 de chaque
-  fichier), les PNG et les CSV de crête. Dans Intelliris : « Importer des relevés »,
-  puis sélectionner tous les fichiers du dossier.
+  (format `hackrf-spectra-releves`, dates ISO avec fuseau, SHA-256 de chaque
+  fichier), les PNG et les CSV de crête. Le manifeste reprend aussi, par zone, les
+  détections Wi-Fi et Bluetooth de l'inventaire et les télécommandes Sub-GHz décodées
+  par le Flipper (version 2 du format ; case à décocher pour un Intelliris ancien, qui
+  ne lit que la version 1). Dans Intelliris : « Importer des relevés », puis
+  sélectionner tous les fichiers du dossier.
 
 Arrêter la réception (ou passer en mode zoom) termine le relevé en cours : ce qui a été
 reçu est enregistré.
