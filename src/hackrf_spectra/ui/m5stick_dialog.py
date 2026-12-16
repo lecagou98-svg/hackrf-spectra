@@ -6,10 +6,11 @@ import datetime as _dt
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6 import QtCore, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..hw.m5stick import ScannerError, ScannerReceiver, list_serial_ports, open_port
-from ..inventory.readers import TECHNO_LABELS
+from ..inventory.pistes import KIND_ORDER, TRACEUR, Piste, ble_piste, name_piste, vendor_piste
+from ..inventory.readers import BLE, TECHNO_LABELS
 from ..inventory.vendors import bt_company, describe_address
 
 
@@ -104,7 +105,12 @@ class M5StickDialog(QtWidgets.QDialog):
             return
         devices = rec.devices()
         self.device_list.clear()
-        for o in devices[:200]:
+        rows = [(observation_piste(o), o) for o in devices[:200]]
+        # Traceurs et caméras d'abord : ce sont eux qu'on cherche (contrôle d'un véhicule, d'une pièce).
+        rows.sort(key=lambda r: (KIND_ORDER.get(r[0].kind, 9) if r[0] else 9, not (r[0] and r[0].strong),
+                                 -(r[1].rssi if r[1].rssi is not None else -999)))
+        trackers = 0
+        for piste, o in rows:
             vendor, kind = describe_address(o.mac, o.techno, o.ble_aleatoire)
             text = f"{TECHNO_LABELS.get(o.techno, o.techno)} {o.mac}, {vendor or kind}"
             company = bt_company(o.fabricant_id) if o.fabricant_id is not None else None
@@ -114,8 +120,19 @@ class M5StickDialog(QtWidgets.QDialog):
                 text += f", « {o.nom} »"
             if o.rssi is not None:
                 text += f", {o.rssi} dBm"
-            self.device_list.addItem(text)
-        self.status.setText(scanner_status(rec, len(devices)))
+            item = QtWidgets.QListWidgetItem(text)
+            if piste is not None:
+                item.setText(("⚠ " if piste.strong else "") + piste.text() + " · " + text)
+                item.setToolTip(piste.detail + "\nPiste indicative : jamais une preuve, ni de danger ni de légitimité.")
+                if piste.kind == TRACEUR:
+                    trackers += 1
+                if piste.strong:
+                    item.setForeground(QtGui.QColor("#ef5350"))
+            self.device_list.addItem(item)
+        status = scanner_status(rec, len(devices))
+        if trackers:
+            status += f" {trackers} traceur(s) possible(s) en tête de liste."
+        self.status.setText(status)
 
     def stop(self) -> str:
         rec, self.receiver = self.receiver, None
@@ -172,3 +189,11 @@ def scanner_status(rec, n_devices: int) -> str:
         return ("Écoute en cours… Si rien n'arrive après 15 s, vérifiez le port et que le "
                 "firmware m5stick-scanner est bien installé (version avec lignes de diagnostic).")
     return f"Écoute en cours : {n_devices} appareil(s), {rec.cycles} cycle(s) de scan.{reboot}"
+
+
+def observation_piste(o) -> Optional[Piste]:
+    """Piste indicative d'une observation du scanner (traceur BLE, caméra ou module Wi-Fi)."""
+    if o.techno == BLE:
+        return ble_piste(o.adv)
+    vendor, _kind = describe_address(o.mac, o.techno, o.ble_aleatoire)
+    return vendor_piste(vendor) or name_piste([o.nom])

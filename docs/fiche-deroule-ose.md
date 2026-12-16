@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 11, décembre 2026, pour HackRF Spectra v0.13.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 12, décembre 2026, pour HackRF Spectra v0.14.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -223,6 +223,14 @@ Les voies **descendantes**
 présentes partout, en permanence : elles sont dans l'empreinte et ne désignent pas un
 appareil dans la pièce.
 
+### 5.3 Plan « Voies montantes 2G/3G/4G/5G (17 fenêtres) »
+
+Seulement les bandes où **seuls les terminaux émettent** (téléphones, routeurs 4G, micros
+GSM/4G, traceurs cellulaires) : 703–733, 832–862, 876–915 (dont GSM-R 876–880 près des voies
+ferrées), 1710–1785, 1920–1980 et 2500–2570 MHz, en fenêtres de 20 MHz (25 kHz). À utiliser
+avec « Pièce sans téléphone actif » (6.1) et en surveillance automatique (« Voies montantes
+seules »). La 5G 3,5 GHz (TDD) n'en fait pas partie : relais et terminaux y partagent la bande.
+
 ---
 
 ## 6. Fiches par cible
@@ -267,6 +275,15 @@ En essai, un téléphone actif a été vu vers 1712–1714 MHz (bande 1800).
 
 **Confirmer.** Faites émettre vos propres téléphones un par un (appel, données) pour
 apprendre à reconnaître l'allure d'un téléphone actif, puis remettez-les en mode avion.
+
+**Pièce sans téléphone actif (alerte « téléphone »).** Une fois tous les téléphones sortis,
+éteints ou en mode avion (les vôtres compris), cochez dans l'onglet **Chronologie** la case
+« Pièce sans téléphone actif ». À partir de cet instant, toute émission dans une voie montante
+(700, 800, 900, 1800, 2100, 2600 MHz) déclenche une alerte orange (bip, bandeau), **même si
+elle existait à la référence** ; la liste du balayage marque la ligne « ⚠ TÉLÉPHONE en
+émission ». L'heure de la déclaration est enregistrée dans la mission. Un routeur 4G du client
+se met en liste blanche ; un téléphone voisin peut déclencher l'alerte : comparez le niveau
+dans et hors de la pièce avant de conclure. Décochez dès qu'un téléphone est rallumé.
 
 ### 6.2 Micros espions analogiques (VHF / UHF)
 
@@ -324,6 +341,16 @@ au repos n'envoie que des balises (environ 10 par seconde) : une raie fine qui r
 - Le HackRF voit l'énergie, pas le nom du réseau : pour l'inventaire SSID / adresses MAC,
   utilisez le Pineapple ou le Coconut (fiche T9).
 
+**Identifier par le fabricant (Pineapple, M5StickC, Coconut).** L'inventaire signale une
+**piste** d'après le préfixe de l'adresse MAC : « caméra » (Hikvision, Ezviz, Dahua, Imou,
+Uniview, Axis, Reolink, Wyze, Arlo, Ring, Blink, Netatmo…), « module connecté » (Espressif,
+Tuya, Beken, Bouffalo, LB-Link… : prises, ampoules, caméras bon marché et caméras espions),
+« module cellulaire » (Quectel, SIMCom, Fibocom, u-blox, Sierra Wireless), ou un nom de réseau
+évoquant une caméra (« cam », « IPC », « EZVIZ_… »). Une caméra est souvent un **client**
+Wi-Fi rattaché à la box : regardez aussi les clients. Une piste n'est **jamais une preuve** :
+une adresse privée (aléatoire) n'a pas de fabricant, et un module Espressif équipe aussi
+une prise connectée. Elle ne met jamais un appareil en liste blanche.
+
 ### 6.5 Wi-Fi (inventaire et appareils inconnus)
 
 | Réglage | Valeur |
@@ -361,7 +388,19 @@ liste des réseaux et appareils Wi-Fi (section 9).
 
 **Pièges.** Le HackRF ne distingue pas une balise BLE d'une montre, d'un casque ou d'une
 souris. Pour identifier, utilisez le M5StickC (9.4) ou l'appli WiGLE (9.5), puis localisez au
-niveau (section 7). La partie UWB des AirTag (6–8,5 GHz) est hors de portée du
+niveau (section 7).
+
+**Traceurs reconnus par le M5StickC (firmware version 2).** Le logiciel lit l'annonce
+complète et reconnaît : réseau Localiser d'Apple (AirTag, accessoires d'autres marques,
+écouteurs, appareils Apple hors ligne), Samsung Galaxy SmartTag, Tile, réseau Localiser de
+Google, Chipolo et le protocole commun Apple/Google (IETF DULT). Le point clé est l'état
+**séparé de son propriétaire** : c'est l'état d'un traceur caché, loin du téléphone de celui
+qui l'a posé. Un traceur séparé apparaît **en tête de liste, en rouge**, déclenche une alerte
+« traceur » dans la chronologie **même sans référence** (contrôle d'un véhicule) et passe en
+SUSPECT dans l'export, sauf liste blanche. Un traceur « près de son propriétaire » appartient
+en général à une personne présente. Limites : seules les annonces sont lues (le M5StickC
+n'émet rien) ; Tile et SmartTag ne disent pas s'ils sont séparés ; une étiquette d'un modèle
+non reconnu reste visible par son fabricant (colonne « annonce »). La partie UWB des AirTag (6–8,5 GHz) est hors de portée du
 HackRF.
 
 ### 6.7 DECT (téléphones sans fil, babyphones, micros DECT)
@@ -400,6 +439,9 @@ seulement par Bluetooth (balises BLE, 6.6). Beaucoup dorment et ne transmettent 
    (« Zone » = immatriculation ou « Véhicule »).
 2. Contrôle après un court trajet, puis en ouvrant, fermant et démarrant le véhicule.
 3. Signal rouge : localisation au niveau autour et dans le véhicule (section 7).
+4. En parallèle, M5StickC dans l'habitacle puis près du coffre (9.4) : un traceur
+   Bluetooth séparé de son propriétaire (AirTag, SmartTag, Tile…) s'affiche en rouge en tête
+   de liste, avec une alerte « traceur ». Personne ne doit avoir son propre traceur sur soi.
 
 **Pièges.**
 
@@ -862,7 +904,7 @@ void loop() {
    m5stick-scanner : Bluetooth pret (scan passif)
    m5stick-scanner : memoire libre = ... octets
    m5stick-scanner : pret, premier cycle Wi-Fi puis BLE (environ 8 s)
-   {"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}
+   {"format":"hackrf-spectra-scanner","version":2,"materiel":"M5StickC Plus"}
    ```
 
    puis des lignes `{"type":"wifi",…}`, `{"type":"ble",…}` et `{"type":"cycle",…}` toutes les
@@ -872,6 +914,11 @@ void loop() {
    pourquoi ; notez-la.
 5. **Fermez le moniteur série, puis fermez Arduino IDE** : sinon hackrf-spectra ne peut pas
    ouvrir le port.
+
+**Mise à jour v0.14 : rechargez le firmware** (points 1 à 5). La version 2 (« version »:2
+dans la ligne ci-dessus) ajoute l'annonce complète (`"adv":"…"`) dont le logiciel a besoin pour
+reconnaître les traceurs. Avec l'ancienne version, le scanner marche mais ne reconnaît aucun
+traceur.
 
 Pour revenir au firmware d'origine plus tard, suivez la page « restore factory » du M5StickC
 Plus sur docs.m5stack.com.
@@ -902,9 +949,12 @@ Plus sur docs.m5stack.com.
 - **Adresse BLE publique** : le fabricant est connu d'après l'adresse. **Adresse aléatoire** :
   pas de fabricant d'après l'adresse, mais la colonne « Fabricant (annonce Bluetooth) » de
   l'inventaire peut le donner.
-- Un appareil BLE d'un **fabricant de traceurs** (Apple, Samsung, Tile…) qui n'appartient à
-  aucune personne présente, et qui reste là d'un relevé à l'autre, est un **traceur possible** :
-  localisez-le au niveau (plus le dBm est proche de 0, plus il est près).
+- **Traceurs** : la liste met en tête, en rouge, les traceurs reconnus (6.6) ; la mention
+  « SÉPARÉ de son propriétaire » est la plus importante. Localisez au niveau (plus le dBm est
+  proche de 0, plus il est près), ou avec le mode localisation.
+- Un appareil BLE d'un **fabricant de traceurs** (Apple, Samsung, Tile…) non reconnu comme
+  traceur, qui n'appartient à aucune personne présente et reste là d'un relevé à l'autre, est
+  un **traceur possible**.
 - Points d'accès Wi-Fi : même lecture que le Pineapple (9.1, partie F).
 - Fichiers : `inventaire/m5stick_….jsonl` (journal brut, ré-importable dans une autre mission
   par « Importer un fichier… ») et `inventaire-appareils.csv` (section 10).
@@ -1017,12 +1067,12 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 
 | Fichier | Où | Contenu | À quoi il sert |
 | --- | --- | --- | --- |
-| `mission.json` | racine | Fiche, zones, liste blanche, liste des relevés | Rouvrir la mission (« Ouvrir une mission… ») ; ne pas modifier à la main |
+| `mission.json` | racine | Fiche, zones, liste blanche, liste des relevés, pièces déclarées sans téléphone actif (heure) | Rouvrir la mission (« Ouvrir une mission… ») ; ne pas modifier à la main |
 | `…_REF_hhmmss.png` (et `_CTRL_`, `_FINAL_`, `_LOC_`) | `releves/` | Image du relevé : crête, référence en vert, signaux classés | Illustration du rapport ; importée dans Intelliris |
 | `…_REF_hhmmss.csv` | `releves/` | Crête du relevé, format `hackrf_sweep` (séparateur virgule, une ligne par tranche de 5 MHz) | **Comparaison** : référence du contrôle suivant (« Autre référence (hors site, mission précédente)… » ou « Afficher une référence… ») ; importé dans Intelliris. Pas fait pour le tableur |
 | `…_brut.csv` | `releves/` | Tous les balayages du relevé | Archive pour une analyse fine ; non exporté |
 | `synthese-signaux.csv` | racine | Tableur : Zone ; Type ; Début ; Fin ; Fréquence (MHz) ; Niveau (dB) ; Statut ; Commentaire ; Antenne ; Réglages ; Image ; Données ; Appareils Wi-Fi / Bluetooth présents | **Rapport** : trier par Statut (SUSPECT d'abord), filtrer par Zone ; tableau des signaux par pièce |
-| `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
+| `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche ; Piste (indicatif) | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
 | `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique ou Porteuse HackRF) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |

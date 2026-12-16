@@ -25,6 +25,7 @@ from typing import Iterable, Optional, Sequence
 
 from ..mission.intelliris import sha256_file
 from .readers import BLE, BT, TECHNO_LABELS, WIFI_AP, WIFI_CLIENT, Observation, ReadResult, read_file
+from .pistes import TRACEUR, Piste, device_piste
 from .vendors import bt_company, describe_address, normalize_mac
 
 INVENTORY_DIR = "inventaire"
@@ -151,6 +152,22 @@ class Device:
         return describe_address(self.mac, self.techno, kinds.pop() if len(kinds) == 1 else None)
 
     @property
+    def advs(self) -> list[str]:
+        out: list[str] = []
+        for o in self.observations:
+            if o.adv and o.adv not in out:
+                out.append(o.adv)
+        return out
+
+    @property
+    def piste(self) -> Optional[Piste]:
+        """Piste indicative (traceur, caméra, module) : jamais une preuve, jamais un statut légitime."""
+        vendor, kind = self.vendor_and_kind
+        if self.techno == BLE and kind != "publique":
+            vendor = None
+        return device_piste(self.techno, vendor, self.names, self.advs)
+
+    @property
     def count(self) -> int:
         return sum(o.nombre for o in self.observations)
 
@@ -158,11 +175,16 @@ class Device:
         """« Wi-Fi AP 24:0A:C4:12:34:56, Espressif Inc., « cam-123 » »."""
         vendor, kind = self.vendor_and_kind
         parts = [f"{TECHNO_SHORT.get(self.techno, self.techno)} {self.mac}"]
+        piste = self.piste
+        # Caméra ou module reconnu au préfixe : noté après le fabricant ; traceur ou nom : en tête.
+        by_vendor = piste is not None and piste.kind != TRACEUR and not piste.from_name
+        if piste is not None and not by_vendor:
+            parts.append(("⚠ " if piste.strong else "") + piste.text())
         if vendor and self.techno == BLE and kind != "publique":
             # En BLE, l'adresse peut être aléatoire : le préfixe ne désigne alors aucun fabricant.
             parts.append(f"préfixe {vendor} (si MAC publique)")
         elif vendor:
-            parts.append(vendor)
+            parts.append(vendor + (f" ({'⚠ ' if piste.strong else ''}piste : {piste.kind})" if by_vendor else ""))
         elif "aléatoire" in kind or "locale" in kind:
             parts.append(f"MAC {kind}")
         if self.company:
@@ -350,7 +372,7 @@ class Inventory:
             w.writerow(["Technologie", "Adresse MAC", "Type d'adresse", "Fabricant (préfixe MAC)",
                         "Fabricant (annonce Bluetooth)", "Noms / SSID", "Zones", "Sources", "Premier vu",
                         "Dernier vu", "Meilleur signal (dBm)", "Fréquences (MHz)", "Observations",
-                        "Liste blanche"])
+                        "Liste blanche", "Piste (indicatif)"])
             for d in self.devices():
                 vendor, kind = d.vendor_and_kind
                 wl = next((e for e in whitelist if e.matches(d.mac, d.names)), None)
@@ -358,5 +380,6 @@ class Inventory:
                             " / ".join(d.names), ", ".join(d.zones), ", ".join(d.sources), local_time(d.first),
                             local_time(d.last), "" if d.best_rssi is None else d.best_rssi,
                             ", ".join(str(x) for x in d.freqs_mhz), d.count,
-                            (wl.label or "oui") if wl else ""])
+                            (wl.label or "oui") if wl else "",
+                            d.piste.text() if d.piste else ""])
         return path

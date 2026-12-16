@@ -160,6 +160,13 @@ def complement_windows() -> list[PlanWindow]:
     return plan_windows(COMPLEMENT_BANDS)
 
 
+def uplink_windows() -> list[PlanWindow]:
+    """Voies montantes des réseaux mobiles (terminaux en émission), GSM-R compris."""
+    from .uplink import uplink_plan_bands
+
+    return plan_windows(uplink_plan_bands())
+
+
 @dataclass(frozen=True)
 class ScanPlan:
     key: str
@@ -172,4 +179,5 @@ class ScanPlan:
 SCAN_PLANS: tuple[ScanPlan, ...] = (
     ScanPlan("T6", "Fiche T6 (22 fenêtres)", "T6", tuple(t6_windows())),
     ScanPlan("4G5G", "Complément 4G/5G et Wi-Fi 5 GHz (14 fenêtres)", "4G/5G", tuple(complement_windows())),
+    ScanPlan("MONTANT", "Voies montantes 2G/3G/4G/5G (17 fenêtres)", "montantes", tuple(uplink_windows())),
 )

@@ -12,6 +12,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..dsp.bandplan import PRESETS, SCAN_PLANS, T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, ScanPlan, band_name
 from ..dsp.signatures import best_label, describe, resemblances
+from ..dsp.uplink import uplink_band
 from ..dsp.detection import Persistence, SignalTracker, detect, noise_floor, noise_guard_db
 from ..dsp.sweep import (SWEEP_FREQ_MAX_MHZ, TUNE_STEP_MHZ, SweepFrame, SweepPlan, analysis_frames,
                          burst_intercept_probability, repeated_intercept_probability)
@@ -35,6 +36,7 @@ COLUMNS = ("Fréquence (MHz)", "Crête (dB)", "Actuel (dB)", "Marge (dB)", "Larg
 STATUS_COL = COLUMNS.index("Comparaison")
 SIGNATURE_COL = COLUMNS.index("Ressemble à (indicatif)")
 BAND_COL = COLUMNS.index("Bande (indicatif)")
+UPLINK_COLOR = QtGui.QColor(255, 152, 0, 120)
 ROW_COLORS = {SUSPECT: QtGui.QColor(239, 83, 80, 90), LEGITIME: QtGui.QColor(102, 187, 106, 70)}
 
 
@@ -78,6 +80,8 @@ class SweepPanel(QtCore.QObject):
         self.writer: Optional[SweepCsvWriter] = None
         self.reference = None
         self.reference_name: Optional[str] = None
+        # Renvoie vrai si la pièce en cours est déclarée sans téléphone actif (branché par le panneau Mission).
+        self.phone_free: Callable[[], bool] = lambda: False
         # Liste blanche et marge de comparaison (fournies par le panneau Mission).
         self.whitelist: list[WhitelistEntry] = []
         self.margin_db = DEFAULT_MARGIN_DB
@@ -227,7 +231,9 @@ class SweepPanel(QtCore.QObject):
             self.plan_box.addItem(p.name, p.key)
         self.plan_box.setToolTip("Fiche T6 : bandes du guide. Complément 4G/5G : voies montantes 700, 800, "
                                  "2100 et 2600 MHz, 5G 3,5 GHz et Wi-Fi 5 GHz, absentes de T6.\n"
-                                 "Pour une empreinte complète, faites les deux plans dans le même relevé.")
+                                 "Pour une empreinte complète, faites les deux plans dans le même relevé.\n"
+                                 "Voies montantes : seules bandes où n'émettent que les téléphones et modules "
+                                 "cellulaires (micros GSM, traceurs), à surveiller pièce sans téléphone actif.")
         self.plan_box.currentIndexChanged.connect(self._on_plan_selected)
         form.addRow("Plan", self.plan_box)
         self.t6_list = QtWidgets.QListWidget()
@@ -483,6 +489,7 @@ class SweepPanel(QtCore.QObject):
     def _update_table(self) -> None:
         sigs = sorted(self.tracker.signals, key=lambda s: s.freq_hz)
         self.table.setRowCount(len(sigs))
+        phone_free = self.phone_free()
         floor = self._floor
         freqs = self.source.assembler.freqs if self.source and self.source.assembler else None
         for r, s in enumerate(sigs):
@@ -499,6 +506,11 @@ class SweepPanel(QtCore.QObject):
             found = self.signal_resemblances(s)
             values = values[:SIGNATURE_COL] + (best_label(found),) + values[SIGNATURE_COL + 1:]
             color = ROW_COLORS.get(status)
+            if status != LEGITIME and phone_free and uplink_band(s.freq_hz) is not None:
+                values = values[:STATUS_COL] + ("⚠ TÉLÉPHONE en émission (pièce sans téléphone)"
+                                                + (f" · {values[STATUS_COL]}" if values[STATUS_COL] else ""),) \
+                    + values[STATUS_COL + 1:]
+                color = UPLINK_COLOR
             for c, v in enumerate(values):
                 item = self.table.item(r, c)
                 if item is None:

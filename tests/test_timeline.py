@@ -252,3 +252,27 @@ def test_panel_alerts_only_on_new_emitters(win, mission, tmp_path):
     assert all(e.status == NOUVEAU for e in panel.visible_events())
     path = panel.export()
     assert path.name == "chronologie_bureau.csv" and path.exists()
+
+
+def test_panel_phone_free_raises_uplink_alert(win, mission):
+    w, _app = win
+    beeps = []
+    panel = w.timeline
+    panel._beep = lambda: beeps.append(1)
+    w.mission.open_mission(mission.folder)
+    w.mission.zone_box.setEditText("Bureau")
+    panel.poll()
+    assert panel.phone_free.isEnabled() and not panel.phone_free.isChecked()
+    panel.phone_free.setChecked(True)
+    m = w.mission.mission
+    assert m.phone_free_since("Bureau") and "depuis" in panel.phone_free.text()
+    assert w.sweep.phone_free()  # la liste du balayage colore les voies montantes
+    # Un téléphone émet à 1747 MHz après la déclaration : alerte « téléphone ».
+    m.add_survey(_survey("ctrl", "Bureau", "CONTROLE", time.time(), time.time() + 60,
+                         [_sig(1747.4, -30, "INCONNU", "déjà présent dans la référence")]))
+    panel.poll()
+    assert beeps == [1] and "pièce sans téléphone actif" in panel.banner.text()
+    assert any(r.startswith("ALERTE téléphone") for r in
+               (panel.table.item(i, 1).text() for i in range(panel.table.rowCount())))
+    panel.phone_free.setChecked(False)
+    assert not m.phone_free_since("Bureau") and not w.sweep.phone_free()

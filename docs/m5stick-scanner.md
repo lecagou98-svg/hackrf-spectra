@@ -15,6 +15,11 @@ ce logiciel et ne contient **aucune** fonction d'émission :
 N'utilisez pas Marauder pour cet usage : il contient des fonctions d'attaque (désauthentification,
 faux points d'accès).
 
+**Version 2 du firmware (hackrf-spectra 0.14.0)** : chaque ligne BLE porte aussi l'annonce
+complète en hexadécimal (`"adv"`), lue par le logiciel pour reconnaître les traceurs (AirTag,
+SmartTag, Tile, réseau Localiser de Google…, voir `docs/traceurs-cameras-montantes.md`).
+Rechargez le firmware pour en profiter ; l'ancien reste lisible, sans reconnaissance de traceurs.
+
 ## Ce que le scanner voit, et ce qu'il ne voit pas
 
 - Il voit les **points d'accès** Wi-Fi 2,4 GHz (caméras Wi-Fi, box, points d'accès mobiles) avec

@@ -269,6 +269,13 @@ Organisation du code :
   d'après sa bande, sa largeur et son activité (continu ou salves), avec une confiance
   faible, moyenne ou forte. Ce n'est jamais un statut : la liste blanche et la
   comparaison restent seules à décider. Détail et sources : `docs/signatures.md`.
+- **Traceurs, caméras et voies montantes** : le scanner M5StickC (firmware v2) reconnaît les
+  traceurs Bluetooth (AirTag et réseau Localiser d'Apple, SmartTag, Tile, réseau Localiser de
+  Google, Chipolo, protocole IETF DULT) et signale ceux qui sont séparés de leur propriétaire ;
+  l'inventaire Wi-Fi signale les fabricants de caméras et de modules connectés d'après le
+  préfixe MAC ; une pièce déclarée « sans téléphone actif » déclenche une alerte à toute
+  émission dans une voie montante 2G/3G/4G/5G. Détail et sources :
+  [`docs/traceurs-cameras-montantes.md`](docs/traceurs-cameras-montantes.md).
 - La détection compare chaque case au niveau médian du bruit local. Avec des cases
   fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
   (valeur affichée dans le panneau).

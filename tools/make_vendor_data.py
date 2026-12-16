@@ -2,7 +2,7 @@
 
 À lancer par un développeur quand on veut rafraîchir les listes (pas sur le terrain) :
 
-    python tools/make_vendor_data.py manuf-data.c company_identifiers.yaml
+    python tools/make_vendor_data.py manuf-data.c company_identifiers.yaml [member_uuids.yaml]
 
 Sources :
 
@@ -11,9 +11,13 @@ Sources :
   https://gitlab.com/wireshark/wireshark/-/raw/master/epan/manuf-data.c
 - ``company_identifiers.yaml`` du Bluetooth SIG (identifiants « fabricant » des annonces BLE) :
   https://bitbucket.org/bluetooth-SIG/public/raw/main/assigned_numbers/company_identifiers/company_identifiers.yaml
+- ``member_uuids.yaml`` du Bluetooth SIG (services 16 bits des membres : 0xFEED Tile,
+  0xFD5A Samsung…), facultatif :
+  https://bitbucket.org/bluetooth-SIG/public/raw/main/assigned_numbers/uuids/member_uuids.yaml
 
 Résultat : ``src/hackrf_spectra/inventory/data/oui.tsv.gz`` (préfixe hexadécimal, tabulation,
-nom) et ``bt_companies.tsv.gz`` (identifiant décimal, tabulation, nom).
+nom), ``bt_companies.tsv.gz`` (identifiant décimal, tabulation, nom) et
+``bt_member_uuids.tsv.gz`` (service 16 bits en décimal, tabulation, nom).
 """
 
 from __future__ import annotations
@@ -52,8 +56,18 @@ def parse_bt(text: str) -> list[tuple[int, str]]:
     return sorted(rows)
 
 
+def parse_member_uuids(text: str) -> list[tuple[int, str]]:
+    rows = []
+    for m in re.finditer(r"uuid:\s*0x([0-9A-Fa-f]{4})\s*\n\s*name:\s*(.+)", text):
+        name = m.group(2).strip()
+        if len(name) >= 2 and name[0] == name[-1] and name[0] in "'\"":
+            name = name[1:-1]
+        rows.append((int(m.group(1), 16), name.strip()))
+    return sorted(rows)
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 3:
+    if len(argv) not in (3, 4):
         print(__doc__)
         return 2
     oui = parse_manuf(Path(argv[1]).read_text(encoding="utf-8"))
@@ -68,6 +82,14 @@ def main(argv: list[str]) -> int:
     with gzip.open(OUT / "bt_companies.tsv.gz", "wt", encoding="utf-8", compresslevel=9) as f:
         for value, name in bt:
             f.write(f"{value}\t{name}\n")
+    if len(argv) == 4:
+        members = parse_member_uuids(Path(argv[3]).read_text(encoding="utf-8"))
+        if len(members) < 500:
+            print(f"liste des services trop courte ({len(members)}) : fichier source incomplet ?")
+            return 1
+        with gzip.open(OUT / "bt_member_uuids.tsv.gz", "wt", encoding="utf-8", compresslevel=9) as f:
+            for value, name in members:
+                f.write(f"{value}\t{name}\n")
     print(f"{len(oui)} préfixes MAC, {len(bt)} identifiants Bluetooth écrits dans {OUT}")
     return 0
 
