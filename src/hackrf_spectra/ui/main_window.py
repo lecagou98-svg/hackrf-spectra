@@ -21,6 +21,7 @@ from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGain
 from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
+from .timeline_panel import TimelinePanel
 from .spectrum_view import SpectrumView
 from .sweep_panel import SweepPanel
 
@@ -100,6 +101,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_controls()
         self._build_mission_dock()
         self._build_flipper_dock()
+        self._build_timeline_dock()
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -294,6 +296,29 @@ class MainWindow(QtWidgets.QMainWindow):
         action.setText("Panneau Flipper Zero")
         self.view_menu.addAction(action)
         self._build_hardware_menu()
+
+    def _build_timeline_dock(self) -> None:
+        self.timeline = TimelinePanel(self.mission, self, settings=self._settings)
+        dock = QtWidgets.QDockWidget("Chronologie par pièce", self)
+        dock.setObjectName("chronologie")
+        dock.setWidget(self.timeline.widget)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.tabifyDockWidget(self.mission_dock, dock)
+        self.mission_dock.raise_()
+        self.timeline_dock = dock
+        action = dock.toggleViewAction()
+        action.setText("Chronologie par pièce (alertes)")
+        self.view_menu.addAction(action)
+        self.timeline.alert_raised.connect(lambda text: self.statusBar().showMessage(text, 20000))
+        self.timeline.alerts_changed.connect(self._on_timeline_alerts)
+
+    def _on_timeline_alerts(self, n: int) -> None:
+        self.timeline_dock.setWindowTitle(f"Chronologie par pièce ({n} alerte{'s' if n > 1 else ''})" if n
+                                          else "Chronologie par pièce")
+        if n and self.timeline_dock.isHidden():
+            self.timeline_dock.show()
 
     def _build_hardware_menu(self) -> None:
         """Menu « Matériel » : accès direct à chaque outil, sans chercher dans le panneau Mission."""
@@ -930,6 +955,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.locator.shutdown()
         self.mission.shutdown()
         self.flipper.shutdown()
+        self.timeline.shutdown()
         self.sweep.shutdown()
         self.stop()
         super().closeEvent(event)
