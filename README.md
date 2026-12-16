@@ -99,6 +99,18 @@ temps d'émission par heure autorisé par l'Arcep. Voir [`docs/stimulation.md`](
 
 Fiche de terrain imprimable (déroulé d'une mission, bandes et réglages par type d'appareil) :
 [`docs/fiche-deroule-ose.md`](docs/fiche-deroule-ose.md), en PDF : `docs/fiche-deroule-ose.pdf`.
+Le PDF est installé avec le logiciel : menu **Aide > Fiche de déroulé OSE (PDF)** (touche F1),
+qui l'ouvre hors ligne dans la visionneuse PDF du système.
+
+Après toute modification de la fiche (et à chaque nouvelle version, dont l'en-tête de la
+fiche cite le numéro), régénérez le PDF puis réinstallez :
+
+```bash
+python tools/make_fiche_pdf.py
+```
+
+Les tests (`tests/test_fiche.py`) échouent si le PDF ne correspond plus au Markdown ou si
+l'en-tête ne cite pas la version du logiciel.
 
 ## Installation sous Ubuntu (22.04 ou plus récent)
 
