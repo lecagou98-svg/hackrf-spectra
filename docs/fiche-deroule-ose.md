@@ -165,17 +165,8 @@ Répétez les étapes 2 à 8 pour chaque zone.
 
 ### Pièce à surveiller sans rester sur place : surveillance automatique
 
-Menu « Surveillance > Surveillance automatique… » (Ctrl+Maj+S). Gains réglés et mission
-ouverte, choisir la pièce, les bandes (par défaut T6 + complément, ≈ 18 min par balayage),
-le délai avant le contrôle et, si besoin, « répéter toutes les X h » jusqu'à une date.
-Le logiciel fait la référence, puis les contrôles comparés à elle ; le HackRF est arrêté
-entre deux balayages. Au retour : relevés de la pièce (nouveaux signaux en rouge) et
-journal `surveillance.csv` du dossier de mission.
-
-Avant de partir : capot réglé sur « Ne rien faire », mises à jour Windows suspendues, son
-coupé, essai de portée (appel téléphonique depuis le coin le plus éloigné). Mise en veille
-du PC entre deux balayages : seulement après un « Tester le réveil » réussi. Alimentation,
-hub, station d'énergie et ampli : `docs/surveillance-automatique.md`.
+Si la pièce ne peut pas être surveillée en votre présence (matériel posé discrètement, sans
+y retourner), utilisez la surveillance automatique : voir la section 12.
 
 ### Étape 10 : export et import dans Intelliris
 
@@ -1035,6 +1026,7 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
 | `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique ou Porteuse HackRF) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
+| `surveillance.csv` | racine | Tableur : Début ; Fin ; Type (Début de surveillance, Référence, Contrôle, Fin de surveillance) ; Zone ; Relevé ; Signaux ; Nouveaux / suspects ; Remarque | **Rapport** de la surveillance automatique (section 12) : une ligne par balayage, erreurs comprises |
 | `paquet-intelliris_…` | racine | Manifeste (relevés et détections), PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
 
 **Au contrôle suivant chez le même client.** Gardez le dossier de mission. Dans la nouvelle
@@ -1072,6 +1064,110 @@ main au dossier si le rapport en a besoin.
 
 Plan de bandes indicatif. La référence réglementaire est le Tableau national de répartition
 des bandes de fréquences (TNRBF) de l'ANFR.
+
+## 12. Surveillance automatique (pièce laissée sans opérateur)
+
+Pour une pièce qu'on ne peut pas surveiller sur place : le matériel est posé discrètement,
+le logiciel fait seul une empreinte de référence, puis des balayages de contrôle comparés à
+elle, à l'heure choisie ou toutes les X heures. Réception seule : rien n'est émis. Seul le
+HackRF est piloté (Flipper, M5StickC et Pineapple ne font pas de balayage programmé).
+
+### 12.1 Préparer (au bureau, une fois par PC)
+
+1. **Tester la veille du PC**, si vous voulez qu'il dorme entre deux balayages. Dans une
+   invite de commandes, `powercfg /a` indique le type de veille : « Veille (S3) » se réveille
+   en général bien par minuterie ; « Veille (S0 Faible consommation) » (veille moderne) n'est
+   pas garantie par Microsoft. Activez « Autoriser les minuteurs de réveil » (Options
+   d'alimentation > Modifier les paramètres du mode > Paramètres d'alimentation avancés >
+   Veille), sur secteur ET sur batterie. Puis, dans la fenêtre de surveillance, bouton
+   **Tester le réveil (veille de 2 minutes)** : ne touchez à rien ; le message doit dire
+   « le réveil programmé fonctionne ». Sinon, gardez toujours « PC allumé en continu ».
+2. **Mesurer la consommation** de l'ensemble (PC écran éteint + hub + H4M) pendant une
+   surveillance d'essai d'une heure (testeur USB, écran de la station d'énergie ou
+   `powercfg /batteryreport`). C'est elle qui dimensionne l'accu.
+3. **Vérifier le bruit** de la station d'énergie une nuit chez vous si vous en utilisez une.
+
+### 12.2 Sur place, avant de partir
+
+1. Mission ouverte, HackRF branché, source « HackRF One », mode « Balayage large bande ».
+2. **Gains** réglés comme pour un relevé normal (section 3). Ils restent les mêmes pour la
+   référence et tous les contrôles.
+3. **Antenne** au centre de la pièce, en hauteur, loin des masses métalliques. Si l'ampli
+   externe 20 dB est branché, cochez « Ampli externe 20 dB branché » dans le panneau Mission.
+4. **Station d'énergie, hub et PC déjà allumés** pendant la référence, exactement comme
+   pendant les contrôles (leur Wi-Fi/Bluetooth éventuel est ainsi dans la référence).
+5. Réglages Windows : capot sur « Ne rien faire » (sinon le portable fermé se met en veille
+   quoi qu'il arrive) ; Paramètres > Windows Update > « Suspendre les mises à jour » (un
+   redémarrage arrêterait la surveillance) ; son coupé ; luminosité au minimum.
+6. **Essai de portée** (conseillé) : surveillance courte, toutes les bandes, 10 s par
+   fenêtre, contrôle après 0 h 05 ; pendant tout le contrôle, restez en appel avec votre
+   téléphone dans le coin le plus éloigné. Le contrôle doit montrer l'appel en rouge dans
+   une bande mobile montante. Sinon : rapprochez l'antenne ou activez l'ampli interne.
+7. Lancez la vraie surveillance (12.3), vérifiez que la fenêtre indique « Référence en
+   cours », puis quittez la pièce.
+
+### 12.3 La fenêtre « Surveillance automatique » et ses options
+
+Menu **Surveillance > Surveillance automatique…** (Ctrl+Maj+S). La fenêtre peut rester
+ouverte ; la barre d'état du logiciel rappelle l'heure du prochain balayage.
+
+| Option | Choix possibles | Conseil |
+| --- | --- | --- |
+| Pièce (zone) | Une zone de la mission ou un nouveau nom | Le nom figure dans chaque relevé et dans le journal |
+| Antenne | Liste du panneau Mission, modifiable | Notée dans les relevés |
+| Bandes | **Toutes les bandes à risque** : fiche T6 + complément 4G/5G (36 fenêtres) ; fiche T6 seule (22) ; complément 4G/5G et Wi-Fi 5 GHz seul (14) ; vue d'ensemble 1–6000 MHz (1 fenêtre, cases de 250 kHz) | Garder « toutes les bandes ». La vue d'ensemble est plus rapide mais moins sensible aux émetteurs faibles et étroits |
+| Durée par fenêtre | 10 s, 20 s, **30 s**, 1 min, 2 min | 30 s ≈ 18 min par balayage complet. Plus long = plus de chances de voir un émetteur intermittent (micro VOX, balise) |
+| Référence | **Nouvelle empreinte maintenant** ; reprendre l'empreinte déjà faite dans cette pièce | Nouvelle empreinte si le matériel vient d'être posé à sa place définitive |
+| Contrôle après | 0 à 336 h et 0 à 59 min | Délai entre la FIN de la référence et le premier contrôle |
+| Puis répéter toutes les | 0,5 à 72 h, si la case est cochée | Doit être plus long qu'un balayage complet ; cadence fixe à partir du premier contrôle |
+| Jusqu'au | Date et heure | Dernier contrôle possible. Le résumé sous les options donne le nombre de contrôles prévus |
+| Énergie | **PC allumé en continu (écran éteint)** ; PC en veille entre deux balayages, réveil programmé | Veille seulement après un test de réveil réussi (12.1). En veille, le PC se réveille 90 s avant le balayage ; sans veille prévue de plus de 10 min, il reste allumé |
+
+Boutons : **Démarrer la surveillance** ; **Arrêter** (le balayage en cours est enregistré) ;
+**Tester le réveil**. La zone de texte du bas donne le journal de la séance.
+
+Ce que fait le logiciel, sans aucune fenêtre d'erreur :
+
+- passe en mode balayage, démarre le HackRF, fait la référence fenêtre par fenêtre, puis
+  **ferme le HackRF** jusqu'au contrôle suivant ;
+- en mode « veille » : programme le réveil, attend 60 s puis met le PC en veille ; le garde
+  éveillé à partir de 3 minutes avant le balayage ;
+- si le HackRF ne répond pas : 3 essais à 30 s d'intervalle, puis l'échec est noté au journal
+  et le contrôle suivant est attendu (si c'est la référence qui échoue, la surveillance
+  s'arrête) ;
+- si la réception se coupe pendant un balayage : ce qui a été reçu est enregistré, noté
+  « interrompu » ;
+- contrôle manqué (PC resté en veille) : fait dès le réveil ; si plusieurs sont manqués, un
+  seul est fait, puis la cadence prévue reprend.
+
+### 12.4 Au retour
+
+1. Le journal de la fenêtre se termine par « Surveillance terminée », sinon la fenêtre affiche
+   le prochain contrôle : cliquez alors **Arrêter**.
+2. Liste des relevés du panneau Mission : une référence et les contrôles de la pièce. Les
+   **nouveaux signaux sont en rouge** (« NOUVEAU / suspect »), comme à l'étape 5 du déroulé.
+3. Ouvrez `surveillance.csv` (section 10) : une ligne par balayage avec le nombre de
+   nouveaux signaux. Une ligne avec « échec » ou « interrompu » signale un trou de
+   surveillance à mentionner dans le rapport.
+4. Un signal rouge : vérifiez d'abord qu'il ne vient pas d'un appareil légitime (téléphone
+   de l'occupant, box), puis localisez-le (section 7).
+
+### 12.5 Énergie, hub, accu et ampli : l'essentiel
+
+- **Hub USB alimenté** indispensable avec plusieurs appareils : le HackRF demande 500 mA, tout
+  ce que fournit un port USB 2.0. Le Pineapple (2 A au moins) garde sa propre alimentation.
+- **Autonomie** : heures ≈ énergie utilisable (Wh) ÷ consommation de l'ensemble (W). C'est le
+  PC qui consomme le plus.
+- **Station d'énergie 220 V (EcoFlow…)** : branchez le PC en **USB-C** plutôt que sur la
+  prise 220 V (l'onduleur consomme à vide) ; réglez les arrêts automatiques de la station sur
+  « toujours allumé » dans son application ; ventilateur parfois actif en permanence.
+  Exemple pour 15 W en USB-C : River 3 (210 Wh mesurés) ≈ 14 h, Delta 3 Plus (910 Wh
+  mesurés) ≈ 60 h.
+- **Ampli** : il ne remplace pas la proximité. Il amplifie aussi le bruit et les signaux forts
+  voisins (saturation, fausses alertes). Utile surtout pour compenser un long câble entre
+  l'antenne et le HackRF. Référence et contrôles toujours avec la même configuration.
+
+Détails et sources : `docs/surveillance-automatique.md`.
 
 ---
 
