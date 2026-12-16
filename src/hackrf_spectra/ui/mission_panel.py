@@ -11,6 +11,7 @@ cours (ce qui a été reçu est enregistré).
 from __future__ import annotations
 
 import datetime as _dt
+import json
 import shutil
 import time
 from pathlib import Path
@@ -22,7 +23,7 @@ from .. import __version__, edition, portable
 from ..inventory.model import DeviceWhitelistEntry, local_time
 from ..inventory.readers import TECHNO_LABELS, InventoryFileError
 from ..mission.compare import WhitelistEntry, whitelist_tolerance
-from ..mission.intelliris import MAX_SIGNALS, SURVEY_TYPES, MissionFileError, read_mission_sheet
+from ..mission.intelliris import MANIFEST_NAME, MAX_SIGNALS, SURVEY_TYPES, MissionFileError, read_mission_sheet
 from ..mission.model import Mission, Survey, gains_text, iso_now
 from ..mission.recorder import SurveyRecorder
 from ..mission.report import render_survey_png
@@ -205,6 +206,18 @@ class MissionPanel(QtCore.QObject):
         row.addWidget(self.dev_open_csv)
         form.addRow(row)
 
+        self.export_detections = QtWidgets.QCheckBox("Inclure les détections Wi-Fi, Bluetooth et Sub-GHz")
+        self.export_detections.setChecked(True)
+        if edition.with_intelliris():
+            self.export_detections.setToolTip(
+                "Appareils de l'inventaire (Pineapple, M5StickC, Coconut, WiGLE) et télécommandes décodées par le Flipper, "
+                "par zone. Le paquet passe alors en version 2 du format : il faut un Intelliris à jour. "
+                "Décochez pour un Intelliris ancien (relevés spectraux seulement).")
+        else:
+            self.export_detections.setToolTip(
+                "Appareils de l'inventaire (Pineapple, M5StickC, Coconut, WiGLE) et télécommandes décodées par le "
+                "Flipper, par zone, ajoutés au manifeste (champ « detections »).")
+        form.addRow(self.export_detections)
         self.export_button = QtWidgets.QPushButton(
             "Exporter le paquet pour Intelliris" if edition.with_intelliris()
             else "Exporter les résultats (PNG, CSV, synthèse)")
@@ -875,10 +888,12 @@ class MissionPanel(QtCore.QObject):
     def export(self) -> list[Path]:
         if self.mission is None:
             raise ValueError("aucune mission ouverte")
+        include = self.export_detections.isChecked()
         if edition.with_intelliris():
-            return self.mission.export(software_version=__version__, device=self._device_info())
+            return self.mission.export(software_version=__version__, device=self._device_info(),
+                                       include_detections=include)
         folders = self.mission.export(software_version=__version__, device=self._device_info(),
-                                      prefix="export-resultats")
+                                      include_detections=include, prefix="export-resultats")
         summary = self.mission.write_summary()
         for folder in folders:
             shutil.copy2(summary, folder / summary.name)
@@ -894,12 +909,19 @@ class MissionPanel(QtCore.QObject):
             QtWidgets.QMessageBox.warning(self._parent_widget, "Export", f"Export impossible : {exc}")
             return
         names = ", ".join(f.name for f in folders)
+        try:
+            manifest = json.loads((folders[0] / MANIFEST_NAME).read_text(encoding="utf-8"))
+            count = len(manifest.get("detections", []))
+        except (OSError, ValueError):
+            count = 0
         if edition.with_intelliris():
-            self.export_label.setText(f"Paquet prêt : {names}. Dans Intelliris, « Importer des relevés », puis "
+            extra = f" Il contient {count} détection(s) Wi-Fi, Bluetooth ou Sub-GHz (format v2)." if count else ""
+            self.export_label.setText(f"Paquet prêt : {names}.{extra} Dans Intelliris, « Importer des relevés », puis "
                                       "sélectionnez tous les fichiers de ce dossier.")
         else:
+            extra = f", {count} détection(s) Wi-Fi, Bluetooth ou Sub-GHz" if count else ""
             self.export_label.setText(f"Résultats exportés : {names} (images PNG, CSV des relevés, "
-                                      "synthese-signaux.csv, manifeste avec empreintes SHA-256).")
+                                      f"synthese-signaux.csv, manifeste avec empreintes SHA-256{extra}).")
         self._open_path(folders[0])
 
     # -- dialogues ------------------------------------------------------------------------------
