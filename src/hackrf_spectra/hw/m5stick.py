@@ -120,6 +120,11 @@ class ScannerReceiver:
         elif msg.startswith("cause du dernier redemarrage"):
             self.boot_cause = msg.split("=", 1)[-1].strip()
 
+    def lines_since(self, index: int) -> list[dict]:
+        """Lignes reçues à partir du rang ``index`` (pour un suivi incrémental)."""
+        with self._lock:
+            return self.lines[index:]
+
     def observations(self) -> list[Observation]:
         with self._lock:
             lines = list(self.lines)

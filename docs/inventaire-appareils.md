@@ -96,7 +96,9 @@ Aucune nouvelle dépendance n'est nécessaire.
 3. Sélectionnez-le, puis **Liste blanche : appareil sélectionné…** : il disparaît de la liste.
 4. **Voir l'inventaire complet** ouvre `inventaire-appareils.csv` (un appareil par ligne).
 5. **Exporter le paquet pour Intelliris**, puis importez-le dans Intelliris comme d'habitude :
-   les appareils présents apparaissent dans le commentaire des signaux.
+   les appareils présents apparaissent dans le commentaire des signaux, et chaque appareil
+   de l'inventaire figure dans la section « Détections Wi-Fi, Bluetooth et Sub-GHz » de la
+   fiche de contrôle (et de son PDF).
 
 Si un fichier est refusé, notez le message exact et envoyez-moi le fichier (ou ses
 premières lignes) : les exports peuvent varier d'une version de firmware à l'autre.
@@ -109,7 +111,9 @@ Dans le dossier de la mission :
 - `inventaire-appareils.csv` : l'inventaire, un appareil par ligne ;
 - `synthese-signaux.csv` : nouvelle colonne « Appareils Wi-Fi / Bluetooth présents ».
 
-Le format d'échange avec Intelliris reste la version 1 : rien à mettre à jour dans Intelliris.
+Avec des détections, le paquet est en version 2 du format d'échange : il faut un Intelliris
+à jour. Pour un Intelliris ancien, décochez « Inclure les détections Wi-Fi, Bluetooth et
+Sub-GHz » avant l'export : le paquet reste en version 1 (relevés spectraux seulement).
 
 ## Sources des formats
 

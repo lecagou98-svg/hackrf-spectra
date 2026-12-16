@@ -21,15 +21,14 @@ import numpy as np
 from scipy import fft as sfft
 from scipy import signal
 
+from .beep import BEEP_HIGH_HZ, BEEP_LOW_HZ, BEEP_SPAN_DB, BeepPulser, beep_frequency  # noqa: F401
+
 AUDIO_RATE = 48_000
 NARROW_RATE = 48_000      # débit minimal après décimation pour AM, FM étroite, BLU
 WIDE_RATE = 240_000       # débit minimal pour la FM large
 CHANNELIZER_MIN_FFT = 32_768
 SQUELCH_OFF_DB = -150.0
 SQUELCH_HYSTERESIS_DB = 1.5
-BEEP_LOW_HZ = 400.0       # même plage que l'application Level du PortaPack
-BEEP_HIGH_HZ = 2600.0
-BEEP_SPAN_DB = 40.0       # le bip passe de 400 à 2600 Hz sur 40 dB au-dessus du seuil
 FM_DEEMPHASIS_S = 50e-6   # Europe
 
 
@@ -63,7 +62,7 @@ class ListenSettings:
     bandwidth_hz: float = 12_500
     squelch_db: float = SQUELCH_OFF_DB
     volume: float = 0.3          # 0 à 1
-    beep: bool = False           # remplace le son par un bip dont la hauteur suit le niveau
+    beep: bool = False           # remplace le son par des bips dont hauteur et cadence suivent le niveau
     beep_threshold_db: float = -70.0
 
 
@@ -327,7 +326,7 @@ class Demodulator:
         self._carrier = 0.0
         self._agc = 0.0
         self._sq_open = False
-        self._beep_phase = 0.0
+        self._beeper = BeepPulser(AUDIO_RATE)
         self._built = (self.sample_rate, m.key, bw)
 
     def configure(self, sample_rate: float, center_hz: float, settings: ListenSettings) -> None:
@@ -401,18 +400,5 @@ class Demodulator:
         return np.asarray(a, dtype=np.float32) * 0.5
 
     def _beep(self, n: int, level: float) -> np.ndarray:
-        """Bip dont la hauteur monte de 400 à 2600 Hz avec le niveau (comme Level)."""
-        f = beep_frequency(level, self.settings.beep_threshold_db)
-        if n == 0 or f is None:
-            return np.zeros(n, np.float32)
-        ph = self._beep_phase + 2 * np.pi * f / AUDIO_RATE * np.arange(1, n + 1)
-        self._beep_phase = float(ph[-1] % (2 * np.pi))
-        return (0.5 * np.sin(ph)).astype(np.float32)
-
-
-def beep_frequency(level_db: float, threshold_db: float) -> Optional[float]:
-    """Hauteur du bip pour un niveau donné (None sous le seuil)."""
-    if not np.isfinite(level_db) or level_db < threshold_db:
-        return None
-    frac = min(1.0, (level_db - threshold_db) / BEEP_SPAN_DB)
-    return BEEP_LOW_HZ + frac * (BEEP_HIGH_HZ - BEEP_LOW_HZ)
+        """Bips dont la hauteur (400 à 2600 Hz) et la cadence montent avec le niveau."""
+        return self._beeper.render(n, level, self.settings.beep_threshold_db)
