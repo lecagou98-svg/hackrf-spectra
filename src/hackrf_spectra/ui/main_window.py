@@ -24,7 +24,8 @@ from .mission_panel import MissionPanel
 from .timeline_panel import TimelinePanel
 from .spectrum_view import SpectrumView
 from .surveillance_dialog import SurveillanceController, SurveillanceDialog
-from .stimulation_dialog import StimulationDialog
+from .stimulation_dialog import (TAB_AUDIO, TAB_CARRIER, TAB_SEQUENCE, TAB_SWEEP, TAB_TEST,
+                                 StimulationDialog)
 from .sweep_panel import SweepPanel
 
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
@@ -397,13 +398,21 @@ class MainWindow(QtWidgets.QMainWindow):
         self.listen.enable_check.setChecked(True)
 
     def _build_stimulation_menu(self) -> None:
-        """Menu « Stimulation » : son pour les micros VOX, porteuse courte dans les bandes libres."""
+        """Menu « Stimulation » : sons pour les micros VOX ; émissions HackRF dans les bandes libres."""
         self.stimulation: Optional[StimulationDialog] = None
         self.stimulation_menu = self.menuBar().addMenu("Stimulation")
-        audio = self.stimulation_menu.addAction("Stimulation acoustique (micros VOX)…")
-        audio.triggered.connect(lambda: self.show_stimulation(0))
-        carrier = self.stimulation_menu.addAction("Porteuse de réveil HackRF (bandes libres)…")
-        carrier.triggered.connect(lambda: self.show_stimulation(1))
+        entries = (("Stimulation acoustique (micros VOX)…", TAB_AUDIO),
+                   ("Séquence sonore programmable…", TAB_SEQUENCE),
+                   (None, None),
+                   ("Porteuse de réveil HackRF (bandes libres)…", TAB_CARRIER),
+                   ("Balayage de porteuses (bandes libres)…", TAB_SWEEP),
+                   ("Signal de test d'antenne (bandes libres)…", TAB_TEST))
+        for text, tab in entries:
+            if text is None:
+                self.stimulation_menu.addSeparator()
+                continue
+            action = self.stimulation_menu.addAction(text)
+            action.triggered.connect(lambda _checked=False, t=tab: self.show_stimulation(t))
 
     def show_stimulation(self, tab: int = 0) -> StimulationDialog:
         if self.stimulation is None:
@@ -456,8 +465,9 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.about(
             self, "À propos de HackRF Spectra",
             f"HackRF Spectra {__version__}, {edition.label()}\n"
-            "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que la porteuse\n"
-            "de réveil du menu Stimulation, dans les bandes libres.\n"
+            "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que depuis le menu\n"
+            "Stimulation (porteuse, balayage de porteuses, signal de test), dans les bandes\n"
+            "libres, à faible puissance, avec journal.\n"
             "Licence GPL-3.0-or-later."
             + ("\n\nFiche de déroulé OSE : " + (str(path) if path else "introuvable")
                if edition.with_intelliris() else ""))

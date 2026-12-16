@@ -1,4 +1,5 @@
-"""Stimulation : sons pour micros VOX, porteuse de réveil bornée aux bandes libres."""
+"""Stimulation : sons et séquences pour micros VOX ; porteuse, balayage de porteuses et signal
+de test bornés aux bandes libres."""
 
 import os
 import time
@@ -280,8 +281,248 @@ def test_main_window_has_stimulation_menu(tmp_path):
 
     settings = QtCore.QSettings(str(tmp_path / "w.ini"), QtCore.QSettings.IniFormat)
     win = MainWindow(settings=settings)
+    from hackrf_spectra.ui.stimulation_dialog import TAB_AUDIO, TAB_CARRIER, TAB_SWEEP, TAB_TEST
+
     texts = [a.text() for a in win.stimulation_menu.actions()]
-    assert any("acoustique" in t for t in texts) and any("Porteuse" in t for t in texts)
-    dlg = win.show_stimulation(1)
-    assert dlg.tabs.currentIndex() == 1 and not dlg.consent_check.isChecked()
+    for word in ("acoustique", "Séquence", "Porteuse", "Balayage de porteuses", "Signal de test"):
+        assert any(word in t for t in texts), word
+    dlg = win.show_stimulation(TAB_CARRIER)
+    assert dlg.tabs.currentIndex() == TAB_CARRIER and not dlg.consent_check.isChecked()
+    assert dlg.tx_header.isVisibleTo(dlg)
+    for tab in (TAB_SWEEP, TAB_TEST):
+        dlg.tabs.setCurrentIndex(tab)
+        assert dlg.tx_header.isVisibleTo(dlg) and not dlg.sweep_button.isEnabled()
+    dlg.tabs.setCurrentIndex(TAB_AUDIO)
+    assert not dlg.tx_header.isVisibleTo(dlg)  # pas d'avertissement radio pour le son
     win.close()
+
+
+# -- séquences sonores ---------------------------------------------------------
+from hackrf_spectra.dsp.stimulus import (KIND_SILENCE, SEQUENCE_PRESETS, SequenceGenerator,  # noqa: E402
+                                         describe_sequence, parse_sequence, sequence_duration_s)
+
+
+def test_parse_sequence_and_errors(tmp_path):
+    steps = parse_sequence("""
+        # commentaire
+        brouhaha 10 s 40 %
+        tonalité 1000 Hz 2,5 s 60 %   # fin de ligne
+        silence 20 s
+        Sirène 4 s
+        wav "C:\\sons\\ma voix.wav" 15 s 70 %
+    """)
+    assert [s.kind for s in steps] == [KIND_BABBLE, KIND_TONE, KIND_SILENCE, KIND_SIREN, KIND_FILE]
+    assert steps[0].volume == pytest.approx(0.4) and steps[1].tone_hz == 1000 and steps[1].duration_s == 2.5
+    assert steps[3].volume == pytest.approx(0.6)            # volume par défaut
+    assert steps[4].wav_path == "C:\\sons\\ma voix.wav"
+    assert sequence_duration_s(steps, 2) == pytest.approx(2 * 51.5)
+    assert parse_sequence("\n".join(s.to_line() for s in steps[:4])) == steps[:4]   # aller-retour
+    for bad, word in (("", "vide"), ("klaxon 5 s", "inconnu"), ("brouhaha 40 %", "durée"),
+                      ("tonalité 20 Hz 5 s", "fréquence"), ("brouhaha 5 s 150 %", "volume"),
+                      ("wav 5 s", "guillemets"), ("silence 0 s", "durée")):
+        with pytest.raises(ValueError, match=word):
+            parse_sequence(bad)
+    for name, text in SEQUENCE_PRESETS.items():
+        assert parse_sequence(text), name
+
+
+def test_sequence_generator_chains_steps_and_volumes():
+    steps = parse_sequence("tonalité 1000 Hz 1 s 20 %\nsilence 1 s\ntonalité 1000 Hz 1 s 100 %")
+    g = SequenceGenerator(steps, repeat=2, seed=1)
+    x = np.concatenate([g.pull(4000) for _ in range(-(-7 * RATE // 4000))])
+    assert g.finished and g.elapsed_s == pytest.approx(6.0, abs=0.01)
+    sec = lambda a, b: np.max(np.abs(x[int(a * RATE):int(b * RATE)]))  # noqa: E731
+    assert 0.19 < sec(0.2, 0.8) <= 0.2          # palier 20 %
+    assert sec(1.1, 1.9) == 0                   # silence
+    assert sec(2.2, 2.8) > 0.95                 # palier 100 %
+    assert 0.19 < sec(3.2, 3.8) <= 0.2          # deuxième tour
+    assert sec(6.01, 7.0) == 0                  # fin
+    assert "volume max 100 %" in describe_sequence("Essai", steps, 2)
+    with pytest.raises(ValueError, match="trop longue"):
+        SequenceGenerator(parse_sequence("brouhaha 600 s"), repeat=7)
+
+
+def test_dialog_sequence_plays_and_logs(tmp_path):
+    _app()
+    from hackrf_spectra.ui.stimulation_dialog import LOG_NAME, StimulationDialog
+
+    outs = []
+    dlg = StimulationDialog(mission_info=lambda: (tmp_path, "Salle de réunion"),
+                            output_factory=lambda g: outs.append(FakeOutput(g)) or outs[-1])
+    dlg.seq_edit.setPlainText("klaxon 3 s")
+    assert "inconnu" in dlg.play_sequence() and "inconnu" in dlg.seq_info.text()
+    dlg.preset_box.setCurrentText("Tonalités 300 à 3400 Hz")
+    dlg._on_preset()
+    assert "tonalité 300 Hz" in dlg.seq_edit.toPlainText()
+    assert dlg.play_sequence() == "" and outs[-1].started and not dlg.seq_play_button.isEnabled()
+    gen = outs[-1].generator
+    while not gen.finished:
+        gen.pull(RATE)
+    dlg.refresh()
+    assert outs[-1].stopped and dlg.seq_play_button.isEnabled()
+    log = (tmp_path / LOG_NAME).read_text(encoding="utf-8-sig")
+    assert "Salle de réunion;Séquence sonore;Séquence « Tonalités 300 à 3400 Hz » : 10 étapes" in log
+    _dispose(dlg)
+
+
+# -- balayage de porteuses et signal de test -------------------------------------
+from hackrf_spectra.hw.wake_carrier import (MAX_SWEEP_STEPS, SweepPlan, check_plan, keyed_payload,  # noqa: E402
+                                            sweep_frequencies)
+
+
+def test_sweep_frequencies_stay_inside_free_bands():
+    assert sweep_frequencies(["433", "868.0", "2400"]) == [433.92e6, 868.3e6, 2441.75e6]
+    for key in ("433", "434", "868.0", "869.4", "869.7", "2400"):
+        for n in (2, 3, 5):
+            fs = sweep_frequencies([key], n)
+            assert len(fs) == n and fs == sorted(fs)
+            for f in fs:
+                assert band_for(f) is not None, (key, f)
+
+
+def test_check_plan_counts_budget_per_band_before_emitting():
+    now = [50_000.0]
+    ledger = DutyLedger(clock=lambda: now[0])
+    plan = SweepPlan(freqs=tuple(sweep_frequencies(["433", "868.0"])), dwell_s=10, listen_s=5,
+                     txvga_db=15, cycles=3)
+    usage = check_plan(plan, ledger)
+    assert usage == {"433": 30, "868.0": 30} and plan.total_s() == 6 * 15
+    ledger.record("868.0", now[0] - 60, 10)   # il ne reste que 26 s sur 36 en 868,0
+    with pytest.raises(CarrierRefused, match="868,000|868.000"):
+        check_plan(plan, ledger)
+    with pytest.raises(CarrierRefused, match="bande libre"):
+        check_plan(SweepPlan((433.92e6, 446.0e6), 3, 0, 15), DutyLedger())
+    with pytest.raises(CarrierRefused, match="Trop de pas"):
+        check_plan(SweepPlan((2441e6,) * (MAX_SWEEP_STEPS + 1), 1, 0, 15), DutyLedger())
+    with pytest.raises(CarrierRefused, match="Gain"):
+        check_plan(SweepPlan((2441e6,), 1, 0, wc.TXVGA_LIMIT_DB + 1), DutyLedger())
+    with pytest.raises(CarrierRefused, match="Écoute"):
+        check_plan(SweepPlan((2441e6,), 1, 999, 15), DutyLedger())
+    with pytest.raises(CarrierRefused, match="au moins une bande"):
+        check_plan(SweepPlan((), 1, 0, 15), DutyLedger())
+
+
+def test_keyed_payload_and_limits():
+    p = np.frombuffer(keyed_payload(0.1, 0.9), dtype=np.int8)
+    assert p.size == 2 * wc.TX_SAMPLE_RATE
+    i, q = p[0::2], p[1::2]
+    assert not q.any()
+    on = i[: int(0.1 * wc.TX_SAMPLE_RATE)]
+    assert on.max() == wc.CARRIER_LEVEL and on[0] < 5          # montée adoucie
+    assert not i[int(0.1 * wc.TX_SAMPLE_RATE):].any()          # éteinte 0,9 s
+    assert wc.request_payload(CarrierRequest(433.92e6, 5, 10)) == wc.carrier_payload()
+    with pytest.raises(CarrierRefused, match="Hachage"):
+        check_request(CarrierRequest(433.92e6, 5, 10, keying=(0.01, 0.5)), DutyLedger())
+
+
+def test_hackrf_start_tx_continues_long_patterns_across_buffers():
+    import ctypes
+
+    from hackrf_spectra.hw import hackrf as hr
+
+    class Lib:
+        def __init__(self):
+            self.out = b""
+
+        def hackrf_start_tx(self, dev, cb, ctx):
+            for _ in range(3):
+                buf = (ctypes.c_uint8 * 4)()
+                t = hr._Transfer(None, ctypes.cast(buf, ctypes.POINTER(ctypes.c_uint8)), 4, 0, None, None)
+                cb(ctypes.pointer(t))
+                self.out += bytes(buf)
+            return 0
+
+    dev = hr.HackRF.__new__(hr.HackRF)
+    dev._lib, dev._dev, dev._tx_callback_ref = Lib(), ctypes.c_void_p(), None
+    dev.start_tx(bytes(range(6)))
+    assert dev._lib.out == bytes([0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5])
+
+
+def _tx_dialog(tmp_path, state):
+    from PySide6 import QtCore
+
+    from hackrf_spectra.ui.stimulation_dialog import StimulationDialog
+
+    def set_running(on):
+        state["calls"].append(on)
+        state["running"] = on
+        return True
+
+    state["dev"] = FakeDevice()
+    settings = QtCore.QSettings(str(tmp_path / "r.ini"), QtCore.QSettings.IniFormat)
+    return StimulationDialog(mission_info=lambda: (tmp_path, "Bureau"), is_running=lambda: state["running"],
+                             set_running=set_running, is_simulated=lambda: False, settings=settings,
+                             device_factory=lambda: state["dev"])
+
+
+def _wait(dlg, cond, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        dlg.refresh()
+        if cond():
+            return
+        time.sleep(0.02)
+    raise AssertionError("délai dépassé")
+
+
+def test_dialog_sweep_alternates_emission_and_listening(tmp_path):
+    _app()
+    from hackrf_spectra.ui.stimulation_dialog import LOG_NAME
+
+    state = {"running": True, "calls": []}
+    dlg = _tx_dialog(tmp_path, state)
+    for key, c in dlg.sweep_band_checks.items():
+        c.setChecked(key in ("433", "2400"))
+    dlg.sweep_dwell_spin.setValue(1)
+    dlg.sweep_listen_spin.setValue(1)
+    dlg.sweep_cycles_spin.setValue(1)
+    assert "2 porteuses" in dlg.sweep_info.text()
+    assert "avertissement" in dlg.start_sweep() and not state["dev"].calls
+    dlg.consent_check.setChecked(True)
+    assert dlg.start_sweep() == ""
+    assert state["calls"] == [False] and dlg.tx_banner.isVisibleTo(dlg) and not dlg.test_button.isEnabled()
+    assert "déjà" in dlg.transmit_test()
+    _wait(dlg, lambda: dlg._sweep is None)
+    # émission, écoute, émission, écoute, puis réception laissée en marche
+    assert state["calls"] == [False, True, False, True] and state["running"]
+    freqs = [c[1] for c in state["dev"].calls if c[0] == "set_frequency"]
+    assert freqs == [433.92e6, 2441.75e6]
+    assert ("set_amp", False) in state["dev"].calls
+    log = (tmp_path / LOG_NAME).read_text(encoding="utf-8-sig")
+    assert log.count("Balayage de porteuses") == 2 and "pas 1/2 : 433,920 MHz" in log
+    assert "terminé" in dlg.sweep_status.text() and dlg.sweep_button.isEnabled()
+    _dispose(dlg)
+
+
+def test_dialog_sweep_can_be_stopped_while_listening(tmp_path):
+    _app()
+    state = {"running": False, "calls": []}
+    dlg = _tx_dialog(tmp_path, state)
+    dlg.consent_check.setChecked(True)
+    dlg.sweep_dwell_spin.setValue(1)
+    dlg.sweep_listen_spin.setValue(30)
+    assert dlg.start_sweep() == ""
+    _wait(dlg, lambda: dlg._sweep is not None and dlg._sweep["phase"] == "listen")
+    dlg.stop_sweep()
+    assert dlg._sweep is None and "arrêté" in dlg.sweep_status.text()
+    assert len([c for c in state["dev"].calls if c[0] == "start_tx"]) == 1
+    _dispose(dlg)
+
+
+def test_dialog_test_signal_is_keyed_and_logged(tmp_path):
+    _app()
+    from hackrf_spectra.ui.stimulation_dialog import LOG_NAME
+
+    state = {"running": True, "calls": []}
+    dlg = _tx_dialog(tmp_path, state)
+    dlg.consent_check.setChecked(True)
+    dlg.test_duration_spin.setValue(1)
+    assert dlg.keying_box.currentData() in ((0.5, 0.5), [0.5, 0.5])
+    assert dlg.transmit_test() == ""
+    _wait(dlg, lambda: not dlg._tx_busy())
+    payload = next(c[1] for c in state["dev"].calls if c[0] == "start_tx")
+    assert payload == keyed_payload(0.5, 0.5)
+    assert state["calls"] == [False, True]
+    log = (tmp_path / LOG_NAME).read_text(encoding="utf-8-sig")
+    assert "Bureau;Signal de test HackRF;433,920 MHz, gain 15 dB, hachée 0,5 s / 0,5 s" in log
+    _dispose(dlg)

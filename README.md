@@ -96,7 +96,7 @@ Arrêter la réception (ou passer en mode zoom) termine le relevé en cours : ce
 reçu est enregistré.
 
 Le logiciel reçoit. Il n'émet que si vous le demandez dans le menu « Stimulation »
-(porteuse de réveil) : une raie très faible (ampli RF coupé, −13 dBm au plus), quelques
+(porteuse de réveil, balayage de porteuses, signal de test d'antenne) : une raie très faible (ampli RF coupé, −13 dBm au plus), quelques
 secondes, et seulement dans les bandes libres (433, 434, 868–870 MHz, 2,4 GHz) avec le
 temps d'émission par heure autorisé par l'Arcep. Voir [`docs/stimulation.md`](docs/stimulation.md).
 
@@ -188,9 +188,18 @@ Menu « Stimulation » :
 - **Stimulation acoustique (micros VOX)** : le PC joue un brouhaha de parole, une tonalité,
   une sirène 300–3400 Hz, du bruit rose ou un fichier WAV, en continu ou par salves, pendant
   que le balayage tourne. Fonctionne en même temps que la réception.
+- **Séquence sonore programmable** : enchaînement de sons, volumes et silences écrit en
+  clair (une étape par ligne), avec des modèles : volume croissant pour trouver le seuil
+  d'un VOX, tonalités 300 à 3400 Hz, conversation intermittente.
 - **Porteuse de réveil HackRF (bandes libres)** : désactivée tant que la case
   d'avertissement n'est pas cochée. Le HackRF ne reçoit pas pendant qu'il émet : le logiciel
   arrête la réception, émet, puis la relance.
+- **Balayage de porteuses (bandes libres)** : courtes porteuses enchaînées sur plusieurs
+  fréquences des bandes libres, avec une écoute après chacune ; le plan entier est vérifié
+  contre le temps d'émission par heure avant la première porteuse.
+- **Signal de test d'antenne (bandes libres)** : porteuse continue ou hachée, à recevoir
+  avec un autre appareil (Flipper Zero en mode RSSI) pour vérifier une chaîne de réception,
+  mesurer l'affaiblissement d'un mur ou s'entraîner à la localisation.
 
 Chaque stimulation est notée dans `stimulations.csv` du dossier de mission. Procédure et
 sources réglementaires : [`docs/stimulation.md`](docs/stimulation.md).
