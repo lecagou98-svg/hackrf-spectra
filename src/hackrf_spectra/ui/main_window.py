@@ -9,7 +9,9 @@ from typing import Callable, Optional
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
+from .. import __version__
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
+from ..fiche import fiche_path
 from ..hw.capture_file import CaptureFileError, CaptureFileSource, open_capture
 from ..hw.audio import AudioFifo, AudioOutput, AudioUnavailable
 from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
@@ -311,6 +313,7 @@ class MainWindow(QtWidgets.QMainWindow):
         loc = self.hardware_menu.addAction("Mode localisation (jauge et bip)…")
         loc.setShortcut(QtGui.QKeySequence("Ctrl+L"))
         loc.triggered.connect(self.open_locator)
+        self._build_help_menu()
 
     def open_locator(self):
         """Fenêtre non modale : reste ouverte pendant qu'on règle l'écoute ou le spectre."""
@@ -337,6 +340,39 @@ class MainWindow(QtWidgets.QMainWindow):
     def _locator_enable_hackrf(self) -> None:
         self.mode_box.setCurrentText(MODE_ZOOM)
         self.listen.enable_check.setChecked(True)
+
+    def _build_help_menu(self) -> None:
+        """Menu « Aide » : la fiche de déroulé OSE embarquée, lisible sans Internet."""
+        self.help_menu = self.menuBar().addMenu("Aide")
+        self.fiche_action = self.help_menu.addAction("Fiche de déroulé OSE (PDF)")
+        self.fiche_action.setShortcut(QtGui.QKeySequence.HelpContents)
+        self.fiche_action.triggered.connect(self._open_fiche)
+        about = self.help_menu.addAction("À propos de HackRF Spectra")
+        about.triggered.connect(self._show_about)
+
+    def _open_fiche(self) -> bool:
+        path = fiche_path()
+        if path is None:
+            QtWidgets.QMessageBox.warning(
+                self, "Fiche de déroulé OSE",
+                "Le PDF de la fiche est introuvable dans l'installation.\n"
+                "Réinstallez le logiciel depuis le dossier du dépôt.")
+            return False
+        if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(path))):
+            QtWidgets.QMessageBox.warning(
+                self, "Fiche de déroulé OSE",
+                "Aucune visionneuse PDF n'a pu ouvrir la fiche. Elle se trouve ici :\n" + str(path))
+            return False
+        return True
+
+    def _show_about(self) -> None:
+        path = fiche_path()
+        QtWidgets.QMessageBox.about(
+            self, "À propos de HackRF Spectra",
+            f"HackRF Spectra {__version__}\n"
+            "Analyseur de spectre pour HackRF One, en réception seule.\n"
+            "Licence GPL-3.0-or-later.\n\n"
+            "Fiche de déroulé OSE : " + (str(path) if path else "introuvable"))
 
     def _open_hardware(self, kind: str) -> None:
         self.mission_dock.show()
