@@ -20,6 +20,7 @@ from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
 from .spectrum_view import SpectrumView
+from .surveillance_dialog import SurveillanceController, SurveillanceDialog
 from .sweep_panel import SweepPanel
 
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
@@ -65,6 +66,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._frames = 0
         self._fps_t0 = time.monotonic()
         self.fps = 0.0
+        self.last_start_error = ""
 
         self._audio_factory = audio_factory or AudioOutput
         self.audio: Optional[AudioOutput] = None
@@ -306,6 +308,32 @@ class MainWindow(QtWidgets.QMainWindow):
         flipper.triggered.connect(self._show_flipper)
         iq = self.hardware_menu.addAction("Capture IQ du PortaPack (carte SD)…")
         iq.triggered.connect(self._choose_capture_source)
+        self._build_surveillance_menu()
+
+    def _build_surveillance_menu(self) -> None:
+        """Menu « Surveillance » : balayages programmés quand on ne peut pas rester sur place."""
+        self.surveillance = SurveillanceController(self)
+        self.surveillance_dialog: Optional[SurveillanceDialog] = None
+        self.surveillance_menu = self.menuBar().addMenu("Surveillance")
+        act = self.surveillance_menu.addAction("Surveillance automatique…")
+        act.setShortcut(QtGui.QKeySequence("Ctrl+Shift+S"))
+        act.triggered.connect(self.show_surveillance)
+        self.surveillance_status = QtWidgets.QLabel()
+        self.surveillance.changed.connect(self._on_surveillance_changed)
+
+    def show_surveillance(self) -> SurveillanceDialog:
+        if self.surveillance_dialog is None:
+            self.surveillance_dialog = SurveillanceDialog(self.surveillance, self._settings, self)
+            self.surveillance_dialog.resize(620, 720)
+        if not self.surveillance.active:
+            self.surveillance_dialog.fill_from_mission()
+        self.surveillance_dialog.show()
+        self.surveillance_dialog.raise_()
+        return self.surveillance_dialog
+
+    def _on_surveillance_changed(self) -> None:
+        active = self.surveillance.active
+        self.surveillance_status.setText(self.surveillance.status_text() if active else "")
 
     def _open_hardware(self, kind: str) -> None:
         self.mission_dock.show()
@@ -384,6 +412,7 @@ class MainWindow(QtWidgets.QMainWindow):
         sb.addWidget(self.rate_status)
         sb.addWidget(self.peak_status)
         sb.addPermanentWidget(self.sat_status)
+        sb.addPermanentWidget(self.surveillance_status)
 
     # -- réglages persistants --------------------------------------------------
     def _load_settings(self) -> None:
@@ -516,12 +545,16 @@ class MainWindow(QtWidgets.QMainWindow):
             amp=self.amp_check.isChecked(),
         )
 
-    def start(self) -> bool:
+    def start(self, interactive: bool = True) -> bool:
+        """Démarre la réception. Sans ``interactive`` (surveillance automatique), aucune
+        boîte de dialogue : l'erreur est gardée dans ``last_start_error``."""
         info = None
+        self.last_start_error = ""
         kind = self.source_box.currentText()
         if kind == SOURCE_FILE and self.sweep_mode:
-            QtWidgets.QMessageBox.information(self, "Capture", "Une capture se rejoue en mode zoom : "
-                                              "choisissez « " + MODE_ZOOM + " ».")
+            self.last_start_error = "Une capture se rejoue en mode zoom : choisissez « " + MODE_ZOOM + " »."
+            if interactive:
+                QtWidgets.QMessageBox.information(self, "Capture", self.last_start_error)
             return False
         try:
             if self.sweep_mode:
@@ -540,9 +573,11 @@ class MainWindow(QtWidgets.QMainWindow):
             except HackRFError as exc:  # firmware ne répondant pas à toutes les requêtes
                 self.device_label.setText(f"{src.name} connecté\n(informations indisponibles : {exc})")
             src.start()
-        except (HackRFError, ValueError) as exc:
+        except (HackRFError, ValueError, OSError) as exc:
             self._close_source()
-            QtWidgets.QMessageBox.warning(self, "HackRF", str(exc))
+            self.last_start_error = str(exc)
+            if interactive:
+                QtWidgets.QMessageBox.warning(self, "HackRF", str(exc))
             return False
         if self.sweep_mode:
             self.sweep.attach(self.sweep_source)
@@ -563,6 +598,27 @@ class MainWindow(QtWidgets.QMainWindow):
         self._frames, self._fps_t0 = 0, time.monotonic()
         self.timer.start()
         return True
+
+    def start_unattended(self) -> str:
+        """Surveillance automatique : balayage démarré sans dialogue ; renvoie l'erreur ou ""."""
+        if self.running:
+            self.stop_unattended()
+        if not self.sweep_mode:
+            self.mode_box.setCurrentText(MODE_SWEEP)
+        ok = self.start(interactive=False)
+        self._set_start_button(ok)
+        return "" if ok else (self.last_start_error or "réception impossible")
+
+    def stop_unattended(self) -> None:
+        if self.running:
+            self.stop()
+        self._set_start_button(False)
+
+    def _set_start_button(self, on: bool) -> None:
+        self.start_button.blockSignals(True)
+        self.start_button.setChecked(on)
+        self.start_button.blockSignals(False)
+        self.start_button.setText("Arrêter" if on else "Démarrer")
 
     def stop(self) -> None:
         self.timer.stop()
@@ -857,6 +913,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self._save_settings()
+        self.surveillance.shutdown()
         self.mission.shutdown()
         self.flipper.shutdown()
         self.sweep.shutdown()
