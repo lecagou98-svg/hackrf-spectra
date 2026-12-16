@@ -130,6 +130,54 @@ Points pratiques :
   une surveillance d'essai d'une heure : c'est la seule donnée fiable pour dimensionner
   l'accu.
 
+## Station d'énergie avec prise 220 V (type EcoFlow)
+
+Une station d'énergie (EcoFlow River, Delta…) est une grosse batterie avec prises 220 V,
+USB-C et USB-A. Elle peut alimenter le PC, le hub et le HackRF plusieurs jours sans secteur.
+
+Modèles courants (fiches et essais publiés) :
+
+| Modèle | Capacité annoncée | Énergie mesurée en essai | USB-C | Bruit annoncé |
+|---|---|---|---|---|
+| EcoFlow River 3 | 245 Wh | 210 Wh (StorageReview) | 1 port, 100 W | < 30 dB |
+| EcoFlow Delta 3 Plus | 1024 Wh | 910 Wh (StorageReview) | 2 ports, 140 W en tout | 30 dB sous 600 W |
+| EcoFlow Delta 3 | 1024 Wh | 870 Wh (OutdoorGearLab) | 2 ports | non indiqué |
+
+Conseils :
+
+- **Alimentez par USB-C (Power Delivery) plutôt que par la prise 220 V.** Par la prise, le
+  courant passe deux fois par un convertisseur : batterie → 220 V (onduleur de la station),
+  puis 220 V → basse tension (chargeur du PC). L'onduleur consomme aussi à vide : on lit
+  souvent une vingtaine de watts pour les stations EcoFlow, chiffre rapporté sans mesure
+  détaillée, donc à vérifier sur l'écran de la station. Par USB-C, il n'y a pas
+  d'onduleur. Il faut un portable qui se charge en USB-C (logo ou fiche du fabricant) et
+  une puissance suffisante (souvent 45 à 65 W pour un portable de bureau).
+- **Désactivez les arrêts automatiques** dans l'application EcoFlow, sinon la station se
+  coupe pendant les longues attentes. Sur la Delta 2 (manuel de l'application), l'arrêt de
+  l'appareil est réglé par défaut à 2 h et celui de la sortie 220 V à 12 h, avec un choix
+  « toujours allumé ». Vérifiez les mêmes réglages sur votre modèle.
+- **Bruit du ventilateur** : les valeurs annoncées (30 dB) sont faibles, mais l'essai de T3
+  sur la Delta 3 Plus note que les ventilateurs tournent presque en permanence dès qu'une
+  sortie est allumée, même sans charge. Pour une pose discrète, testez le bruit chez vous
+  avec la même charge (PC + hub + H4M), une nuit entière.
+- **Ondes émises par la station** : une station qui se pilote par application a souvent du
+  Wi-Fi et du Bluetooth, et son onduleur peut ajouter du bruit radio. Faites l'empreinte de
+  référence avec la station déjà branchée et allumée, comme pendant les contrôles, pour
+  que ses émissions soient dans la référence. Mieux : coupez son Wi-Fi et son Bluetooth
+  dans l'application si le modèle le permet, et mettez sa sortie Wi-Fi en liste blanche
+  sinon.
+- **Poids** : une Delta de 1 kWh pèse environ 12,5 kg ; une River 3 est bien plus facile à
+  cacher.
+
+Autonomie : **heures ≈ énergie utilisable (Wh) ÷ consommation de l'ensemble (W)**. Prenez
+l'énergie mesurée en essai (ou 85 % de la capacité annoncée), pas la capacité affichée.
+
+Exemple, à refaire avec vos mesures : si l'ensemble PC écran éteint + hub + H4M consomme
+15 W par USB-C, une Delta 3 Plus (910 Wh) tient environ 60 h et une River 3 (210 Wh)
+environ 14 h. Par la prise 220 V, avec une vingtaine de watts de perte d'onduleur en plus,
+la même Delta 3 Plus tomberait à environ 26 h, un peu moins avec les pertes du chargeur du PC. La consommation réelle se lit sur l'écran de la
+station (puissance de sortie en W) : notez-la pendant une surveillance d'essai d'une heure.
+
 ## Ampli : peut-il éviter de déplacer le matériel ?
 
 En bref : **un ampli ne remplace pas la proximité**. Il aide seulement dans des cas précis.
@@ -164,6 +212,13 @@ Ce qui marche mieux pour couvrir une pièce sans revenir :
    apparaît, baissez les gains ou retirez l'ampli.
 
 ## Sources
+
+- EcoFlow River 3, essai StorageReview : <https://www.storagereview.com/review/ecoflow-river-3-review>
+- EcoFlow Delta 3 Plus, essai StorageReview : <https://www.storagereview.com/review/ecoflow-delta-3-plus-review>
+- EcoFlow Delta 3 Plus, essai T3 (ventilateurs) : <https://www.t3.com/active/outdoor-tech/ecoflow-delta-3-plus-review>
+- EcoFlow Delta 3, essai OutdoorGearLab : <https://www.outdoorgearlab.com/reviews/camping-and-hiking/power-station/ecoflow-delta-3>
+- EcoFlow Delta 2, manuel de l'application (arrêts automatiques) : <https://solartown.com/content/EcoFlow%20DELTA%202%20-%20App%20User%20Manual%20V1.0_1693295643575.pdf>
+- Consommation à vide de l'onduleur (≈ 20 W, chiffre rapporté) : <https://batteryskills.com/why-your-ecoflow-power-station-wastes-22-watts-on-ac-outlets-idle/>
 
 - HackRF, configuration minimale du PC (500 mA, hub alimenté) :
   <https://hackrf.readthedocs.io/en/latest/hackrf_minimum_requirements.html>
