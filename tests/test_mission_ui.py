@@ -283,7 +283,8 @@ def test_devices_seen_during_survey(win, tmp_path):
 
 def test_view_menu_lists_both_panels(win):
     texts = [a.text() for a in win.view_menu.actions()]
-    assert texts == ["Panneau Mission OSE", "Panneau Flipper Zero"]
+    assert texts[:2] == ["Panneau Mission OSE", "Panneau Flipper Zero"]
+    assert "Chronologie par pièce (alertes)" in texts
 
 
 def test_hardware_menu_needs_a_mission_then_opens_tools(win, tmp_path, monkeypatch):
@@ -315,6 +316,7 @@ def test_autonomous_edition_has_no_intelliris(app, tmp_path, monkeypatch):
         texts = [b.text() for b in w.findChildren(QtWidgets.QAbstractButton) if b.isVisibleTo(w)]
         texts += [lab.text() for lab in w.findChildren(QtWidgets.QLabel)]
         assert not [t for t in texts if "intelliris" in t.lower()]
+        assert not w.fiche_action.isVisible()
         m = p.new_plain("Mission confrère", tmp_path / "missions")
         p.zone_box.setEditText("Bureau")
         assert w.start()

@@ -123,6 +123,9 @@ def set_edition(app: Path, edition: str) -> None:
     if pkg is None:
         raise SystemExit(f"dossier hackrf_spectra introuvable dans {app}")
     (pkg / "edition.txt").write_text(edition + "\n", encoding="utf-8")
+    if edition == "autonome":
+        # Fiche de terrain du menu Aide : elle parle d'Intelliris, pas dans cette édition.
+        (pkg / "docs" / "fiche-deroule-ose.pdf").unlink(missing_ok=True)
 
 
 # -- versions portables --------------------------------------------------------------------

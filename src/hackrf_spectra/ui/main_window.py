@@ -9,8 +9,9 @@ from typing import Callable, Optional
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .. import portable
+from .. import __version__, edition, portable
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
+from ..fiche import fiche_path
 from ..hw.capture_file import CaptureFileError, CaptureFileSource, open_capture
 from ..hw.audio import AudioFifo, AudioOutput, AudioUnavailable
 from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
@@ -20,6 +21,7 @@ from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGain
 from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
+from .timeline_panel import TimelinePanel
 from .spectrum_view import SpectrumView
 from .sweep_panel import SweepPanel
 
@@ -98,6 +100,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_controls()
         self._build_mission_dock()
         self._build_flipper_dock()
+        self._build_timeline_dock()
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -293,6 +296,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self.view_menu.addAction(action)
         self._build_hardware_menu()
 
+    def _build_timeline_dock(self) -> None:
+        self.timeline = TimelinePanel(self.mission, self, settings=self._settings)
+        dock = QtWidgets.QDockWidget("Chronologie par pièce", self)
+        dock.setObjectName("chronologie")
+        dock.setWidget(self.timeline.widget)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.tabifyDockWidget(self.mission_dock, dock)
+        self.mission_dock.raise_()
+        self.timeline_dock = dock
+        action = dock.toggleViewAction()
+        action.setText("Chronologie par pièce (alertes)")
+        self.view_menu.addAction(action)
+        self.timeline.alert_raised.connect(lambda text: self.statusBar().showMessage(text, 20000))
+        self.timeline.alerts_changed.connect(self._on_timeline_alerts)
+
+    def _on_timeline_alerts(self, n: int) -> None:
+        self.timeline_dock.setWindowTitle(f"Chronologie par pièce ({n} alerte{'s' if n > 1 else ''})" if n
+                                          else "Chronologie par pièce")
+        if n and self.timeline_dock.isHidden():
+            self.timeline_dock.show()
+
     def _build_hardware_menu(self) -> None:
         """Menu « Matériel » : accès direct à chaque outil, sans chercher dans le panneau Mission."""
         self.hardware_menu = self.menuBar().addMenu("Matériel")
@@ -307,6 +333,43 @@ class MainWindow(QtWidgets.QMainWindow):
         flipper.triggered.connect(self._show_flipper)
         iq = self.hardware_menu.addAction("Capture IQ du PortaPack (carte SD)…")
         iq.triggered.connect(self._choose_capture_source)
+        self._build_help_menu()
+
+    def _build_help_menu(self) -> None:
+        """Menu « Aide » : la fiche de déroulé OSE embarquée, lisible sans Internet."""
+        self.help_menu = self.menuBar().addMenu("Aide")
+        self.fiche_action = self.help_menu.addAction("Fiche de déroulé OSE (PDF)")
+        self.fiche_action.setShortcut(QtGui.QKeySequence.HelpContents)
+        self.fiche_action.triggered.connect(self._open_fiche)
+        # La fiche de terrain parle d'Intelliris : absente de l'édition autonome.
+        self.fiche_action.setVisible(edition.with_intelliris())
+        about = self.help_menu.addAction("À propos de HackRF Spectra")
+        about.triggered.connect(self._show_about)
+
+    def _open_fiche(self) -> bool:
+        path = fiche_path()
+        if path is None:
+            QtWidgets.QMessageBox.warning(
+                self, "Fiche de déroulé OSE",
+                "Le PDF de la fiche est introuvable dans l'installation.\n"
+                "Réinstallez le logiciel depuis le dossier du dépôt.")
+            return False
+        if not QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(path))):
+            QtWidgets.QMessageBox.warning(
+                self, "Fiche de déroulé OSE",
+                "Aucune visionneuse PDF n'a pu ouvrir la fiche. Elle se trouve ici :\n" + str(path))
+            return False
+        return True
+
+    def _show_about(self) -> None:
+        path = fiche_path()
+        QtWidgets.QMessageBox.about(
+            self, "À propos de HackRF Spectra",
+            f"HackRF Spectra {__version__}, {edition.label()}\n"
+            "Analyseur de spectre pour HackRF One, en réception seule.\n"
+            "Licence GPL-3.0-or-later."
+            + ("\n\nFiche de déroulé OSE : " + (str(path) if path else "introuvable")
+               if edition.with_intelliris() else ""))
 
     def _open_hardware(self, kind: str) -> None:
         self.mission_dock.show()
@@ -860,6 +923,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._save_settings()
         self.mission.shutdown()
         self.flipper.shutdown()
+        self.timeline.shutdown()
         self.sweep.shutdown()
         self.stop()
         super().closeEvent(event)

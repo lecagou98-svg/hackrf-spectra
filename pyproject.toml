@@ -20,13 +20,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pypdf>=4"]
 
 [project.scripts]
 hackrf-spectra = "hackrf_spectra.app:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/hackrf_spectra"]
+
+# Fiche de déroulé OSE embarquée (menu Aide). Source unique : docs/, régénérée par tools/make_fiche_pdf.py.
+[tool.hatch.build.targets.wheel.force-include]
+"docs/fiche-deroule-ose.pdf" = "hackrf_spectra/docs/fiche-deroule-ose.pdf"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,7 +1,8 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 6, décembre 2026, pour HackRF Spectra v0.9.2 (HackRF One / PortaPack H4M en mode HackRF).
-Document de terrain, à imprimer. Usage interne.
+Version 8, décembre 2026, pour HackRF Spectra v0.10.0 (HackRF One / PortaPack H4M en mode HackRF).
+Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
+menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
 Cette fiche dit **quoi faire, dans quel ordre, sur quelles fréquences et avec quels réglages**.
 Les noms entre « » sont ceux des boutons et des menus du logiciel.
@@ -76,8 +77,9 @@ Pendant les relevés, mettez **le PC lui aussi en mode avion** (Wi-Fi et Bluetoo
 
 ### Étape 1 : ouvrir la mission
 
-1. Branchez le PortaPack, passez-le en mode HackRF, ouvrez « radioconda Prompt », tapez
-   `hackrf-spectra`.
+1. Branchez le PortaPack, passez-le en mode HackRF, puis double-cliquez sur
+   « Lancer HackRF Spectra.bat » à la racine de la clé chiffrée (ou menu Démarrer si le
+   logiciel est installé ; voir la fiche d'installation et de clé USB).
 2. Panneau « Mission OSE » (à droite ; menu « Affichage » s'il est fermé) :
    « Nouvelle mission depuis une fiche Intelliris… », choisissez le fichier
    `fiche-mission-<dossier>.json`, puis l'emplacement du dossier **sur la clé chiffrée**.
@@ -462,15 +464,9 @@ Règle commune : **un appareil qui émet reste éteint pendant les relevés Hack
 apparaît en rouge. Il sert juste après le relevé, et « Présent si vu » (panneau Mission) est
 réglé pour couvrir le délai (5 min si vous enchaînez).
 
-Mise à jour du logiciel pour ces appareils (une fois) : ZIP de `main` décompressé dans
-`C:\hackrf-spectra`, puis dans « radioconda Prompt », une commande par ligne :
-
-```bat
-cd C:\hackrf-spectra
-pip install pyserial
-pip install --force-reinstall --no-deps .
-hackrf-spectra
-```
+Depuis la v0.10, la version portable (clé USB) et l'installateur contiennent tout ce qu'il
+faut pour ces appareils (pyserial compris) : rien à installer en plus. Voir la fiche
+d'installation et de clé USB.
 
 Tous les appareils sont aussi accessibles par le menu **Matériel**, en haut de la fenêtre.
 
@@ -634,7 +630,7 @@ de badges est à confirmer : non essayée, faute de badge 125 kHz.
    balayage ; le décodage et les badges marchent sans).
 2. Sur le Flipper : **Settings > Bluetooth : OFF** pendant les missions. Sinon il s'annonce en
    Bluetooth et apparaît à 2,4 GHz.
-3. Sur le PC : `pip install pyserial` (voir plus haut).
+3. Sur le PC : rien à installer avec la version portable ou l'installateur (v0.10).
 
 #### B. Sur place
 
@@ -835,16 +831,16 @@ void loop() {
 4. **Tools > Serial Monitor**, **115200 baud**, puis appuyez une fois sur le bouton du côté
    gauche du boîtier pour revoir le démarrage. Vous devez lire :
 
-```
-m5stick-scanner : demarrage
-m5stick-scanner : cause du dernier redemarrage = mise sous tension
-m5stick-scanner : memoire libre = ... octets
-m5stick-scanner : Wi-Fi pret (scan passif)
-m5stick-scanner : Bluetooth pret (scan passif)
-m5stick-scanner : memoire libre = ... octets
-m5stick-scanner : pret, premier cycle Wi-Fi puis BLE (environ 8 s)
-{"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}
-```
+   ```
+   m5stick-scanner : demarrage
+   m5stick-scanner : cause du dernier redemarrage = mise sous tension
+   m5stick-scanner : memoire libre = ... octets
+   m5stick-scanner : Wi-Fi pret (scan passif)
+   m5stick-scanner : Bluetooth pret (scan passif)
+   m5stick-scanner : memoire libre = ... octets
+   m5stick-scanner : pret, premier cycle Wi-Fi puis BLE (environ 8 s)
+   {"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}
+   ```
 
    puis des lignes `{"type":"wifi",…}`, `{"type":"ble",…}` et `{"type":"cycle",…}` toutes les
    8 secondes environ. **L'écran et la LED restent éteints** : l'activité ne se voit que dans

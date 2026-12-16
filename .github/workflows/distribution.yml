@@ -133,6 +133,9 @@ jobs:
             dist/$ed/app/hackrf-spectra --auto-test 6
           done
           grep -q autonome dist/autonome/cle/diagnostic.txt
+          # Fiche de terrain (menu Aide) : dans l'édition complète, absente de l'autonome.
+          test -n "$(find dist/complete -name fiche-deroule-ose.pdf)"
+          test -z "$(find dist/autonome -name fiche-deroule-ose.pdf)"
       - uses: actions/upload-artifact@v4
         with:
           name: ubuntu
