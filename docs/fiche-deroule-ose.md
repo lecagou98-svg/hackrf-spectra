@@ -1,7 +1,8 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 6, décembre 2026, pour HackRF Spectra v0.9.2 (HackRF One / PortaPack H4M en mode HackRF).
-Document de terrain, à imprimer. Usage interne.
+Version 8, décembre 2026, pour HackRF Spectra v0.9.4 (HackRF One / PortaPack H4M en mode HackRF).
+Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
+menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
 Cette fiche dit **quoi faire, dans quel ordre, sur quelles fréquences et avec quels réglages**.
 Les noms entre « » sont ceux des boutons et des menus du logiciel.
@@ -842,16 +843,16 @@ void loop() {
 4. **Tools > Serial Monitor**, **115200 baud**, puis appuyez une fois sur le bouton du côté
    gauche du boîtier pour revoir le démarrage. Vous devez lire :
 
-```
-m5stick-scanner : demarrage
-m5stick-scanner : cause du dernier redemarrage = mise sous tension
-m5stick-scanner : memoire libre = ... octets
-m5stick-scanner : Wi-Fi pret (scan passif)
-m5stick-scanner : Bluetooth pret (scan passif)
-m5stick-scanner : memoire libre = ... octets
-m5stick-scanner : pret, premier cycle Wi-Fi puis BLE (environ 8 s)
-{"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}
-```
+   ```
+   m5stick-scanner : demarrage
+   m5stick-scanner : cause du dernier redemarrage = mise sous tension
+   m5stick-scanner : memoire libre = ... octets
+   m5stick-scanner : Wi-Fi pret (scan passif)
+   m5stick-scanner : Bluetooth pret (scan passif)
+   m5stick-scanner : memoire libre = ... octets
+   m5stick-scanner : pret, premier cycle Wi-Fi puis BLE (environ 8 s)
+   {"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}
+   ```
 
    puis des lignes `{"type":"wifi",…}`, `{"type":"ble",…}` et `{"type":"cycle",…}` toutes les
    8 secondes environ. **L'écran et la LED restent éteints** : l'activité ne se voit que dans
