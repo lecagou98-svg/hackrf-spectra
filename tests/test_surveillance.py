@@ -85,8 +85,10 @@ def test_missed_end_still_gives_one_last_control():
 
 
 def test_journal(tmp_path):
-    append_journal(tmp_path, 1000.0, 1060.0, "Référence", "Bureau", "x_REF", 4, 0)
-    append_journal(tmp_path, 2000.0, None, "Contrôle", "Bureau", note="échec : HackRF absent")
+    # Heures réalistes : sous Windows, fromtimestamp().astimezone() refuse les dates de 1970.
+
+    append_journal(tmp_path, 1_800_000_000.0, 1_800_000_060.0, "Référence", "Bureau", "x_REF", 4, 0)
+    append_journal(tmp_path, 1_800_003_600.0, None, "Contrôle", "Bureau", note="échec : HackRF absent")
     raw = (tmp_path / "surveillance.csv").read_bytes()
     assert raw.startswith(b"\xef\xbb\xbf") and raw.count(b"\xef\xbb\xbf") == 1
     rows = list(csv.reader((tmp_path / "surveillance.csv").read_text(encoding="utf-8-sig").splitlines(),
