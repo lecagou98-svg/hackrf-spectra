@@ -316,11 +316,12 @@ class Mission:
 
     def export(self, surveys: Optional[list[Survey]] = None, software_version: str = "",
                device: Optional[dict] = None, when: Optional[_dt.datetime] = None,
-               include_detections: bool = True) -> list[Path]:
+               include_detections: bool = True, prefix: str = "paquet-intelliris") -> list[Path]:
         """Exporte un ou plusieurs paquets Intelliris (100 relevés au plus par paquet).
 
         Les détections (toutes, ou celles des zones des relevés choisis) vont dans le
         premier paquet, qui passe alors en version 2 du format.
+        ``prefix`` : début du nom des dossiers (``export-resultats`` dans l'édition autonome).
         """
         everything = surveys is None
         surveys = list(self.surveys if surveys is None else surveys)
@@ -333,7 +334,7 @@ class Mission:
         chunks = [surveys[i:i + MAX_SURVEYS] for i in range(0, len(surveys), MAX_SURVEYS)] or [[]]
         out = []
         for k, chunk in enumerate(chunks, 1):
-            name = f"paquet-intelliris_{when:%Y-%m-%d_%H%M%S}" + (f"_{k}" if len(chunks) > 1 else "")
+            name = f"{prefix}_{when:%Y-%m-%d_%H%M%S}" + (f"_{k}" if len(chunks) > 1 else "")
             items = []
             for s in chunk:
                 files = {}

@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import shutil
 import time
 from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .. import __version__
+from .. import __version__, edition, portable
 from ..inventory.model import DeviceWhitelistEntry, local_time
 from ..inventory.readers import TECHNO_LABELS, InventoryFileError
 from ..mission.compare import WhitelistEntry, whitelist_tolerance
@@ -73,8 +74,12 @@ class MissionPanel(QtCore.QObject):
         self.new_plain_button = QtWidgets.QPushButton("Nouvelle mission sans fiche…")
         self.open_button = QtWidgets.QPushButton("Ouvrir une mission…")
         self.folder_button = QtWidgets.QPushButton("Ouvrir le dossier")
+        self.new_sheet_button.setVisible(edition.with_intelliris())
+        if not edition.with_intelliris():
+            self.new_plain_button.setText("Nouvelle mission…")
         for b in (self.new_sheet_button, self.new_plain_button):
-            form.addRow(b)
+            if edition.with_intelliris() or b is not self.new_sheet_button:
+                form.addRow(b)
         row = QtWidgets.QHBoxLayout()
         row.addWidget(self.open_button, 1)
         row.addWidget(self.folder_button)
@@ -203,12 +208,19 @@ class MissionPanel(QtCore.QObject):
 
         self.export_detections = QtWidgets.QCheckBox("Inclure les détections Wi-Fi, Bluetooth et Sub-GHz")
         self.export_detections.setChecked(True)
-        self.export_detections.setToolTip(
-            "Appareils de l'inventaire (Pineapple, M5StickC, Coconut, WiGLE) et télécommandes décodées par le Flipper, "
-            "par zone. Le paquet passe alors en version 2 du format : il faut un Intelliris à jour. "
-            "Décochez pour un Intelliris ancien (relevés spectraux seulement).")
+        if edition.with_intelliris():
+            self.export_detections.setToolTip(
+                "Appareils de l'inventaire (Pineapple, M5StickC, Coconut, WiGLE) et télécommandes décodées par le Flipper, "
+                "par zone. Le paquet passe alors en version 2 du format : il faut un Intelliris à jour. "
+                "Décochez pour un Intelliris ancien (relevés spectraux seulement).")
+        else:
+            self.export_detections.setToolTip(
+                "Appareils de l'inventaire (Pineapple, M5StickC, Coconut, WiGLE) et télécommandes décodées par le "
+                "Flipper, par zone, ajoutés au manifeste (champ « detections »).")
         form.addRow(self.export_detections)
-        self.export_button = QtWidgets.QPushButton("Exporter le paquet pour Intelliris")
+        self.export_button = QtWidgets.QPushButton(
+            "Exporter le paquet pour Intelliris" if edition.with_intelliris()
+            else "Exporter les résultats (PNG, CSV, synthèse)")
         form.addRow(self.export_button)
         self.export_label = QtWidgets.QLabel()
         self.export_label.setWordWrap(True)
@@ -282,7 +294,7 @@ class MissionPanel(QtCore.QObject):
         self.window_spin.setValue(m.window_s / 60)
         self.window_spin.blockSignals(False)
         lines = [f"<b>{_html(m.name)}</b>"]
-        if m.sheet is not None:
+        if m.sheet is not None and edition.with_intelliris():
             lines.append(f"Dossier Intelliris {_html(m.sheet.dossier)}" + (f", {_html(m.sheet.lieu)}" if m.sheet.lieu else ""))
         lines.append(f"<small>{_html(str(m.folder))}</small>")
         self.mission_label.setText("<br>".join(lines))
@@ -825,7 +837,7 @@ class MissionPanel(QtCore.QObject):
             return
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE, M5StickC)",
-            self._recall("mission/last_devices_dir", str(Path.home())),
+            portable.start_dir(self._recall("mission/last_devices_dir", "")),
             "Fichiers Wi-Fi / Bluetooth (*.json *.pcap *.cap *.csv *.jsonl);;Tous les fichiers (*)")
         if not path:
             return
@@ -876,8 +888,16 @@ class MissionPanel(QtCore.QObject):
     def export(self) -> list[Path]:
         if self.mission is None:
             raise ValueError("aucune mission ouverte")
-        return self.mission.export(software_version=__version__, device=self._device_info(),
-                                   include_detections=self.export_detections.isChecked())
+        include = self.export_detections.isChecked()
+        if edition.with_intelliris():
+            return self.mission.export(software_version=__version__, device=self._device_info(),
+                                       include_detections=include)
+        folders = self.mission.export(software_version=__version__, device=self._device_info(),
+                                      include_detections=include, prefix="export-resultats")
+        summary = self.mission.write_summary()
+        for folder in folders:
+            shutil.copy2(summary, folder / summary.name)
+        return folders
 
     def _on_export(self) -> None:
         if self.recording:
@@ -894,19 +914,24 @@ class MissionPanel(QtCore.QObject):
             count = len(manifest.get("detections", []))
         except (OSError, ValueError):
             count = 0
-        extra = f" Il contient {count} détection(s) Wi-Fi, Bluetooth ou Sub-GHz (format v2)." if count else ""
-        self.export_label.setText(f"Paquet prêt : {names}.{extra} Dans Intelliris, « Importer des relevés », puis "
-                                  "sélectionnez tous les fichiers de ce dossier.")
+        if edition.with_intelliris():
+            extra = f" Il contient {count} détection(s) Wi-Fi, Bluetooth ou Sub-GHz (format v2)." if count else ""
+            self.export_label.setText(f"Paquet prêt : {names}.{extra} Dans Intelliris, « Importer des relevés », puis "
+                                      "sélectionnez tous les fichiers de ce dossier.")
+        else:
+            extra = f", {count} détection(s) Wi-Fi, Bluetooth ou Sub-GHz" if count else ""
+            self.export_label.setText(f"Résultats exportés : {names} (images PNG, CSV des relevés, "
+                                      f"synthese-signaux.csv, manifeste avec empreintes SHA-256{extra}).")
         self._open_path(folders[0])
 
     # -- dialogues ------------------------------------------------------------------------------
     def _parent_dir(self, title: str) -> str:
-        start = self._recall("mission/last_dir", str(Path.home()))
+        start = portable.start_dir(self._recall("mission/last_dir", ""))
         return QtWidgets.QFileDialog.getExistingDirectory(self._parent_widget, title, start)
 
     def _ask_new_from_sheet(self) -> None:
         sheet, _ = QtWidgets.QFileDialog.getOpenFileName(self._parent_widget, "Fiche de mission Intelliris",
-                                                         self._recall("mission/last_sheet_dir", str(Path.home())),
+                                                         portable.start_dir(self._recall("mission/last_sheet_dir", "")),
                                                          "Fiche de mission (*.json)")
         if not sheet:
             return
@@ -933,7 +958,7 @@ class MissionPanel(QtCore.QObject):
 
     def _ask_open(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self._parent_widget, "Ouvrir une mission (mission.json)",
-                                                        self._recall("mission/last_dir", str(Path.home())),
+                                                        portable.start_dir(self._recall("mission/last_dir", "")),
                                                         "Mission (mission.json)")
         if not path:
             return

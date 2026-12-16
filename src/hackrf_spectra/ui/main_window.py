@@ -9,7 +9,7 @@ from typing import Callable, Optional
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from .. import __version__
+from .. import __version__, edition, portable
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
 from ..fiche import fiche_path
 from ..hw.capture_file import CaptureFileError, CaptureFileSource, open_capture
@@ -62,7 +62,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._source_factory = source_factory or self._default_source_factory
         self._sweep_source_factory = sweep_source_factory or self._default_sweep_factory
         self.sweep_source: Optional[SweepSource] = None
-        self._settings = settings or QtCore.QSettings("hackrf-spectra", "hackrf-spectra")
+        self._settings = settings or portable.make_settings()
         self.source: Optional[Source] = None
         self.capture_path: Optional[str] = None
         self.processor = SpectrumProcessor()
@@ -403,6 +403,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.fiche_action = self.help_menu.addAction("Fiche de déroulé OSE (PDF)")
         self.fiche_action.setShortcut(QtGui.QKeySequence.HelpContents)
         self.fiche_action.triggered.connect(self._open_fiche)
+        # La fiche de terrain parle d'Intelliris : absente de l'édition autonome.
+        self.fiche_action.setVisible(edition.with_intelliris())
         about = self.help_menu.addAction("À propos de HackRF Spectra")
         about.triggered.connect(self._show_about)
 
@@ -425,11 +427,12 @@ class MainWindow(QtWidgets.QMainWindow):
         path = fiche_path()
         QtWidgets.QMessageBox.about(
             self, "À propos de HackRF Spectra",
-            f"HackRF Spectra {__version__}\n"
+            f"HackRF Spectra {__version__}, {edition.label()}\n"
             "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que la porteuse\n"
             "de réveil du menu Stimulation, dans les bandes libres.\n"
-            "Licence GPL-3.0-or-later.\n\n"
-            "Fiche de déroulé OSE : " + (str(path) if path else "introuvable"))
+            "Licence GPL-3.0-or-later."
+            + ("\n\nFiche de déroulé OSE : " + (str(path) if path else "introuvable")
+               if edition.with_intelliris() else ""))
 
     def _open_hardware(self, kind: str) -> None:
         self.mission_dock.show()
