@@ -287,6 +287,15 @@ Organisation du code :
 - Les empreintes SHA-256 prouvent que les fichiers importés dans Intelliris sont ceux du
   manifeste, pas l'heure du relevé (ce n'est pas un horodatage qualifié).
 
+### Surveillance automatique
+
+Menu **Surveillance > Surveillance automatique…** (Ctrl+Maj+S) : pour une pièce où l'on ne
+peut pas rester, le logiciel fait une empreinte de référence, puis des balayages de contrôle
+comparés à elle (délai choisi, puis toutes les X heures jusqu'à une date de fin). Le HackRF
+est fermé entre deux balayages ; le PC reste allumé ou se met en veille avec réveil
+programmé (Windows, à tester sur le PC). Journal `surveillance.csv` dans le dossier de
+mission. Procédure, énergie, hub, accu et ampli : [docs/surveillance-automatique.md](docs/surveillance-automatique.md).
+
 ### Appareils Wi-Fi et Bluetooth
 
 Le panneau Mission importe les fichiers du WiFi Pineapple (JSON Recon), du WiFi Coconut
