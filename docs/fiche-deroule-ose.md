@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 11, décembre 2026, pour HackRF Spectra v0.13.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 12, décembre 2026, pour HackRF Spectra v0.14.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -145,8 +145,13 @@ Un appareil caché peut dormir pendant le contrôle. Avant ou pendant un second 
 - pour un véhicule : roulez quelques minutes, ouvrez et fermez les portes, démarrez le moteur ;
 - laissez tourner le balayage sur les fenêtres de la cible (section 6) au moins 10 à 15 min.
 
+Pendant ce temps, panneau « Émetteurs intermittents » (menu « Affichage ») sur « Observer » :
+il garde tout ce qui est apparu au moins une fois et classe les émetteurs par rafales
+(section 9.8).
+
 Une nouvelle raie rouge qui **apparaît au rythme des salves** de son ou juste après chaque
-porteuse est suspecte. Ni le son ni la porteuse ne réveillent un micro GSM/4G qui attend un
+porteuse est suspecte. Pour **prouver** qu'un signal suspect est un micro : test de
+corrélation acoustique (section 9.8). Ni le son ni la porteuse ne réveillent un micro GSM/4G qui attend un
 appel, ni un micro télécommandé par un code. Chaque stimulation est notée dans
 `stimulations.csv`.
 
@@ -294,14 +299,18 @@ qui monte quand on s'approche.
 
 **Confirmer sans écouter.** En mode zoom sur le signal, faites du bruit dans la pièce :
 la trace d'un émetteur FM qui transmet le son s'élargit souvent sur le waterfall avec le
-bruit. L'écoute (FM étroite) n'est à faire que si elle est indispensable et autorisée.
+bruit. **Prouver** : test de corrélation acoustique en FM étroite (section 9.8), qui ne fait
+pas entendre le signal. L'écoute (FM étroite) n'est à faire que si elle est indispensable et
+autorisée.
 
 ### 6.3 Micros numériques (DECT, Wi-Fi, Bluetooth, 4G)
 
 Ils reprennent les bandes des appareils grand public : voir 6.1 (4G), 6.5 (Wi-Fi),
 6.6 (Bluetooth) et 6.7 (DECT). Certains enregistrent puis transmettent par **rafales**
 (quelques secondes, de temps en temps) : relevé long sur la fenêtre concernée, persistance
-« Infinie (crête) ». Un micro qui enregistre sur carte sans émettre est **invisible** :
+« Infinie (crête) », panneau « Émetteurs intermittents » sur « Observer » 15 min à 1 h
+(section 9.8). S'il réagit au son (VOX), le test de corrélation sur le **niveau radio** le
+montre même sans savoir le démoduler. Un micro qui enregistre sur carte sans émettre est **invisible** :
 fouille physique et NLJD.
 
 ### 6.4 Caméras cachées
@@ -1008,6 +1017,47 @@ et bloqué au-delà du coefficient d'utilisation (Arcep, décision 2014-1263 mod
 
 ---
 
+### 9.8 Analyse approfondie d'un signal suspect (réception seule)
+
+Détails, exemples et limites : `docs/analyse-approfondie.md`.
+
+#### A. Test de corrélation acoustique : ce signal est-il un micro ?
+
+Le PC joue un son haché selon un motif tiré au hasard ; le logiciel cherche ce motif dans le
+son démodulé et dans le niveau radio du signal suspect.
+
+1. Mode zoom sur le signal, panneau d'écoute « Activer », mode **FM étroite** (micro VHF/UHF,
+   babyphone analogique), FM large, AM ou BLU selon le signal.
+2. Menu « Stimulation » > « Test de corrélation acoustique (preuve d'un micro)… ».
+3. Enceinte ou PC au centre de la pièce, volume d'une conversation. « Lancer le test »,
+   silence 20 à 35 s.
+4. **Corrélé** (rouge) : l'émetteur retransmet le son de la pièce. Retard de quelques ms =
+   analogique ; une seconde ou plus = numérique. **Douteux** : refaire plus près, plus fort,
+   63 éléments. **Non corrélé** : le son ne passe pas par ce signal dans ces conditions
+   (n'innocente pas un micro hors de portée du son ou à émission différée).
+5. Témoin : une station FM doit sortir « Non corrélé ».
+
+Le son démodulé est coupé pendant le test et n'est pas enregistré (seule son énergie par
+tranches de 20 ms sert au calcul). Accord écrit du client, comme pour l'écoute. Résultat
+noté dans `correlations.csv`. Un micro numérique (DECT, Wi-Fi, 4G) ne se teste que par son
+niveau radio, et seulement s'il réagit au son.
+
+#### B. Émetteurs intermittents : ce qui n'émet que par rafales
+
+1. Menu « Affichage » > « Émetteurs intermittents (occupation, maximum) ».
+2. Balayage (plage aussi étroite que possible) ou zoom, puis « Observer ». PC et antenne
+   immobiles, 15 min au minimum, 1 h pour un micro à rafales soupçonné ; stimulation
+   acoustique par salves en même temps si besoin.
+3. Courbe rouge : maximum vu ; courbe orange : part du temps où la fréquence est occupée.
+4. Liste : **Salve unique** (rouge), **Intermittent** (orange), **Intermittent périodique**
+   (jaune), Continu (gris). Regarder d'abord les rouges et orange absents de la référence et
+   de la liste blanche. Double-clic : zoom, puis test de corrélation.
+5. « Exporter CSV » : `intermittents_<zone>_<date>.csv` dans le dossier de mission.
+
+Classement indicatif : capteurs météo, compteurs, télécommandes et balises émettent aussi par
+rafales. Avec un plan large, augmenter « Fusion des absences » (une fréquence n'est revue
+qu'à chaque passage du balayage).
+
 ## 10. Les fichiers de la mission : où ils sont, à quoi ils servent
 
 Tout est dans le **dossier de la mission**, choisi à sa création (sur la clé chiffrée). Pour
@@ -1026,6 +1076,8 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
 | `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique ou Porteuse HackRF) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
+| `correlations.csv` | racine | Tableur : Date et heure ; Zone ; Fréquence (MHz) ; Mode ; Son joué ; verdict, corrélation, retard (s) et probabilité pour le son puis pour le niveau radio | **Rapport** : preuve qu'un émetteur retransmet le son de la pièce (section 9.8) |
+| `intermittents_<zone>_<date>.csv` | racine | Tableur : paramètres de l'observation, puis Fréquence ; Classement ; Occupation (%) ; Rafales ; durées et intervalle des rafales ; Crête ; Largeur ; Première ; Dernière | **Rapport** : émetteurs vus par rafales pendant une longue observation (section 9.8) |
 | `surveillance.csv` | racine | Tableur : Début ; Fin ; Type (Début de surveillance, Référence, Contrôle, Fin de surveillance) ; Zone ; Relevé ; Signaux ; Nouveaux / suspects ; Remarque | **Rapport** de la surveillance automatique (section 12) : une ligne par balayage, erreurs comprises |
 | `paquet-intelliris_…` | racine | Manifeste (relevés et détections), PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
 
@@ -1038,7 +1090,7 @@ que la fois précédente.
 **Dans Intelliris.** Le paquet contient les relevés (PNG et CSV de crête) et les détections
 Wi-Fi, Bluetooth et Sub-GHz (appareils de l'inventaire, télécommandes du Flipper) ; les
 appareils présents apparaissent aussi dans le commentaire des signaux. `synthese-signaux.csv`,
-`inventaire-appareils.csv`, `flipper-balayage.csv`, `flipper-rfid.csv` et `stimulations.csv` sont à joindre à la
+`inventaire-appareils.csv`, `flipper-balayage.csv`, `flipper-rfid.csv`, `stimulations.csv`, `correlations.csv` et `intermittents_…csv` sont à joindre à la
 main au dossier si le rapport en a besoin.
 
 ## 11. Récapitulatif des bandes (France)

@@ -24,6 +24,8 @@ from .mission_panel import MissionPanel
 from .timeline_panel import TimelinePanel
 from .spectrum_view import SpectrumView
 from .surveillance_dialog import SurveillanceController, SurveillanceDialog
+from .correlation_dialog import CorrelationDialog
+from .intermittent_panel import IntermittentPanel
 from .stimulation_dialog import StimulationDialog
 from .sweep_panel import SweepPanel
 
@@ -105,6 +107,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_mission_dock()
         self._build_flipper_dock()
         self._build_timeline_dock()
+        self._build_intermittent_dock()
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -317,6 +320,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timeline.alert_raised.connect(lambda text: self.statusBar().showMessage(text, 20000))
         self.timeline.alerts_changed.connect(self._on_timeline_alerts)
 
+    def _mission_info(self) -> tuple:
+        m = self.mission.mission
+        return (m.folder if m is not None else None), self.mission.zone_box.currentText().strip()
+
+    def _build_intermittent_dock(self) -> None:
+        self.intermittent = IntermittentPanel(self, mission_info=self._mission_info)
+        self.intermittent.tune_requested.connect(self._on_sweep_tune)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(self.intermittent.widget)
+        scroll.setWidgetResizable(True)
+        dock = QtWidgets.QDockWidget("Émetteurs intermittents", self)
+        dock.setObjectName("intermittents")
+        dock.setWidget(scroll)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.tabifyDockWidget(self.mission_dock, dock)
+        self.mission_dock.raise_()
+        self.intermittent_dock = dock
+        action = dock.toggleViewAction()
+        action.setText("Émetteurs intermittents (occupation, maximum)")
+        self.view_menu.addAction(action)
+
     def _on_timeline_alerts(self, n: int) -> None:
         self.timeline_dock.setWindowTitle(f"Chronologie par pièce ({n} alerte{'s' if n > 1 else ''})" if n
                                           else "Chronologie par pièce")
@@ -404,6 +430,19 @@ class MainWindow(QtWidgets.QMainWindow):
         audio.triggered.connect(lambda: self.show_stimulation(0))
         carrier = self.stimulation_menu.addAction("Porteuse de réveil HackRF (bandes libres)…")
         carrier.triggered.connect(lambda: self.show_stimulation(1))
+        self.stimulation_menu.addSeparator()
+        self.correlation: Optional[CorrelationDialog] = None
+        corr = self.stimulation_menu.addAction("Test de corrélation acoustique (preuve d'un micro)…")
+        corr.triggered.connect(self.show_correlation)
+
+    def show_correlation(self) -> CorrelationDialog:
+        if self.correlation is None:
+            self.correlation = CorrelationDialog(self, get_listener=lambda: self.listener,
+                                                 mission_info=self._mission_info)
+        self.correlation.refresh_target()
+        self.correlation.show()
+        self.correlation.raise_()
+        return self.correlation
 
     def show_stimulation(self, tab: int = 0) -> StimulationDialog:
         if self.stimulation is None:
@@ -1006,6 +1045,7 @@ class MainWindow(QtWidgets.QMainWindow):
         freqs = frequency_axis(settings.center_hz, settings.sample_rate, db.size)
         self.view.set_axis(freqs)
         self.view.update_spectrum(db, self.processor.max_hold if self.processor.max_hold_enabled else None)
+        self.intermittent.feed(freqs, db, unit="dBFS")
 
         f, level = peak(freqs, db)
         self.peak_status.setText(f"Pic : {f / 1e6:.4f} MHz, {level:.1f} dBFS")
@@ -1038,6 +1078,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.peak_status.setText(f"Pic : {freqs[i] / 1e6:.4f} MHz, {frame.peak[i]:.1f} dB")
             self.sat_status.setText("Niveau proche de la saturation : baissez les gains"
                                     if frame.peak[i] > SWEEP_SATURATION_DB else "")
+            self.intermittent.feed(freqs, frame.peak, unit="dB",
+                                   threshold_db=self.sweep.effective_threshold(frame.new_sweeps),
+                                   floor=self.sweep._floor)
         self._count_frame(lambda: f"{frame.total_sweeps} balayages ({frame.sweeps_per_second:.1f}/s)")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -1049,6 +1092,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.flipper.shutdown()
         if self.stimulation is not None:
             self.stimulation.shutdown()
+        if self.correlation is not None:
+            self.correlation.shutdown()
+        self.intermittent.shutdown()
         self.timeline.shutdown()
         self.sweep.shutdown()
         self.stop()
