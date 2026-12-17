@@ -204,7 +204,8 @@ Menu « Stimulation » :
 - **Porteuse de réveil Flipper Zero (868–870 MHz)** : le Flipper émet pendant que le HackRF
   continue de recevoir (commande `subghz tx_carrier`, mode Debug). Rien n'est émis si le
   Flipper refuse.
-- **Balise de test M5StickC (Wi-Fi / Bluetooth)** : firmware `firmware/m5stick-balise`, point
+- **Balise de test M5StickC ou ESP32 (Wi-Fi / Bluetooth)** : firmware `firmware/m5stick-balise`
+  ou, sur une carte ESP32 D1 Mini, `firmware/esp32-balise` (même protocole), point
   d'accès et annonces « OSE-TEST-xxxx » à puissance réduite, 1 à 30 min, pour vérifier
   l'inventaire et le mode localisation sur une source connue.
 
@@ -380,7 +381,9 @@ mesurée à son tour sur les émetteurs ambiants (FM, DAB+, TNT, relais 4G/5G, D
 mesure témoin sans antenne. Tableau bande par bande (Bonne / Moyenne / Faible / pas d'émetteur
 ambiant), courbes, export CSV + image, et enregistrement direct dans les profils d'antenne.
 Voir [docs/test-antennes.md](docs/test-antennes.md). Essais de détection avec des implants de
-test (Pineapple, câble O.MG, Key Croc, Screen Crab) : fiche OSE, section 14.
+test (Pineapple, câble O.MG, Key Croc, Screen Crab) et un kit bon marché (ESP32 D1 Mini avec
+sa programmation, Tile Mate, caméra Tapo C100, talkies PMR446 en VOX, vieux téléphone 4G) : fiche
+OSE, section 14.
 
 ## Licence
 

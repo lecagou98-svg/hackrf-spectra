@@ -60,7 +60,7 @@ WARNING_TEXT = (
     "de son usage. Le logiciel n'émet que dans les bandes libres des appareils de faible portée "
     "(décision Arcep n° 2014-1263 modifiée, ERC/REC 70-03), quelques secondes, en respectant le "
     "temps d'émission autorisé par heure : HackRF ampli RF coupé, au plus −13 dBm estimé ; "
-    "Flipper Zero en 868–870 MHz seulement ; balise M5StickC en 2,4 GHz à puissance réduite. "
+    "Flipper Zero en 868–870 MHz seulement ; balise M5StickC ou ESP32 en 2,4 GHz à puissance réduite. "
     "Ce n'est pas un brouilleur : une seule raie. Ne l'utilisez qu'avec l'accord écrit du client, "
     "jamais près d'un équipement médical ou d'une alarme en service, et arrêtez si un appareil "
     "du client réagit mal.<br><b>Efficacité limitée :</b> une porteuse ne réveille que les objets "
@@ -137,7 +137,7 @@ class StimulationDialog(QtWidgets.QDialog):
         self.tabs.addTab(self._build_sweep_tab(), "Balayage")
         self.tabs.addTab(self._build_test_tab(), "Signal de test")
         self.tabs.addTab(self._build_flipper_tab(), "Flipper")
-        self.tabs.addTab(self._build_beacon_tab(), "Balise M5StickC")
+        self.tabs.addTab(self._build_beacon_tab(), "Balise M5StickC / ESP32")
         self.tabs.currentChanged.connect(self._on_tab)
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(self.tx_header)
@@ -1105,7 +1105,7 @@ class StimulationDialog(QtWidgets.QDialog):
         form = QtWidgets.QFormLayout(w)
         intro = QtWidgets.QLabel(
             "Source de test 2,4 GHz connue : le M5StickC (firmware <i>m5stick-balise</i>, à téléverser à la "
-            "place du scanner) crée un point d'accès Wi-Fi et/ou des annonces Bluetooth « OSE-TEST-xxxx », "
+            "place du scanner) ou une carte ESP32 D1 Mini (firmware <i>esp32-balise</i>) crée un point d'accès Wi-Fi et/ou des annonces Bluetooth « OSE-TEST-xxxx », "
             "puissance réduite (Wi-Fi 2 dBm, Bluetooth 0 dBm), 1 à 30 min, LED rouge allumée pendant "
             "l'émission. Sert à vérifier que l'inventaire la retrouve (Pineapple pour le Wi-Fi, WiGLE pour le "
             "Bluetooth) et à s'entraîner au mode localisation. Notez ses adresses : ce n'est pas un appareil "
@@ -1122,7 +1122,7 @@ class StimulationDialog(QtWidgets.QDialog):
         ports.addWidget(self.beacon_port_box, 1)
         ports.addWidget(refresh)
         ports.addWidget(self.beacon_connect_button)
-        form.addRow("Port du M5StickC", ports)
+        form.addRow("Port du boîtier", ports)
         self.beacon_mode_box = QtWidgets.QComboBox()
         for label, mode in BEACON_MODES:
             self.beacon_mode_box.addItem(label, mode)
@@ -1154,7 +1154,7 @@ class StimulationDialog(QtWidgets.QDialog):
             return ""
         port = self._port_name(self.beacon_port_box)
         if not port:
-            self.beacon_status.setText("Choisissez le port du M5StickC.")
+            self.beacon_status.setText("Choisissez le port du boîtier (M5StickC ou ESP32).")
             return "port"
         try:
             if self._beacon_port_factory is not None:
@@ -1180,11 +1180,11 @@ class StimulationDialog(QtWidgets.QDialog):
             self.beacon_status.setText("Cochez d'abord la case d'avertissement.")
             return "avertissement"
         if self.beacon is None:
-            self.beacon_status.setText("Connectez d'abord le M5StickC.")
+            self.beacon_status.setText("Connectez d'abord le boîtier (M5StickC ou ESP32).")
             return "connexion"
         if self.beacon.hello is None:
             self.beacon_status.setText("Le boîtier ne s'est pas présenté comme balise : vérifiez le firmware "
-                                       "(m5stick-balise) et le port.")
+                                       "(m5stick-balise ou esp32-balise) et le port.")
             return "firmware"
         try:
             self.beacon.start(self.beacon_mode_box.currentData(), self.beacon_minutes_spin.value())
@@ -1209,11 +1209,11 @@ class StimulationDialog(QtWidgets.QDialog):
         if bc.active:
             left = f", encore {bc.remaining_s // 60} min {bc.remaining_s % 60:02d} s" if bc.remaining_s else ""
             self.beacon_status.setText(f"Balise allumée : {bc.describe()}{left}.")
-            self._set_banner("balise", f"M5STICKC, BALISE EN COURS : {bc.on.get('nom', '')}")
+            self._set_banner("balise", f"{bc.device_label().upper()} EN COURS : {bc.on.get('nom', '')}")
         elif bc.off is not None and not self._beacon_logged:
             self._beacon_logged = True
             folder, zone = self._mission_info()
-            append_log(folder, zone, "Balise M5StickC", bc.describe(), max(0.0, bc.stopped_at - bc.started_at))
+            append_log(folder, zone, bc.device_label(), bc.describe(), max(0.0, bc.stopped_at - bc.started_at))
             where = " Noté dans stimulations.csv." if folder is not None else ""
             self.beacon_status.setText(f"Balise éteinte ({bc.off.get('raison', '')}).{where}")
             self._set_banner("balise", "")
@@ -1238,7 +1238,7 @@ class StimulationDialog(QtWidgets.QDialog):
             if not self._beacon_logged:
                 self._beacon_logged = True
                 folder, zone = self._mission_info()
-                append_log(folder, zone, "Balise M5StickC", bc.describe() + ", arrêt à la déconnexion",
+                append_log(folder, zone, bc.device_label(), bc.describe() + ", arrêt à la déconnexion",
                            max(0.0, time.time() - bc.started_at))
         bc.close()
         self._set_banner("balise", "")

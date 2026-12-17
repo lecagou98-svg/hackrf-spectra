@@ -1,7 +1,7 @@
 # Stimulation : réveiller les objets dormants
 
 Menu « Stimulation » de HackRF Spectra (version 0.11.0 et suivantes ; séquences sonores,
-balayage de porteuses, signal de test d'antenne, porteuse Flipper Zero et balise M5StickC
+balayage de porteuses, signal de test d'antenne, porteuse Flipper Zero et balise M5StickC ou ESP32
 depuis la version 0.14.0).
 
 Toutes les émissions radio de ce menu sont **visibles** (bandeau rouge « ÉMISSION EN COURS »
@@ -266,15 +266,20 @@ et le message le dit : utilisez alors la porteuse HackRF.
 
 ---
 
-## 2 quinquies. Balise de test M5StickC (Wi-Fi / Bluetooth 2,4 GHz)
+## 2 quinquies. Balise de test M5StickC ou ESP32 (Wi-Fi / Bluetooth 2,4 GHz)
 
-Menu « Stimulation » > « Balise de test M5StickC (Wi-Fi / Bluetooth)… ». Une source 2,4 GHz
+Menu « Stimulation » > « Balise de test M5StickC / ESP32 (Wi-Fi / Bluetooth)… ». Une source 2,4 GHz
 **connue**, pour vérifier pendant une OSE que l'inventaire des appareils la retrouve et pour
 s'entraîner au mode localisation.
 
 **Firmware.** `firmware/m5stick-balise/m5stick-balise.ino`, à téléverser à la place du scanner
 avec la même procédure (fiche OSE, section 9.4). Le M5StickC ne peut pas être scanner et
 balise à la fois : pour revenir au scanner, téléversez à nouveau `firmware/m5stick-scanner`.
+
+**Variante ESP32 D1 Mini (v0.20).** `firmware/esp32-balise/esp32-balise.ino`, même protocole,
+mêmes limites (Wi-Fi 2 dBm, Bluetooth 0 dBm, 1 à 30 min, rien au démarrage), LED de la carte
+(GPIO 2) allumée pendant l'émission. Carte « ESP32 Dev Module », procédure pas à pas : fiche OSE,
+section 14.5. Le M5StickC reste alors disponible comme scanner. Journal : « Balise ESP32 ».
 
 **Ce qu'il émet, et seulement sur commande du logiciel :**
 
@@ -290,11 +295,11 @@ par le firmware, non mesurées.
 
 **Procédure.**
 
-1. Branchez le M5StickC (firmware balise), onglet « Balise M5StickC », choisissez le port,
+1. Branchez le M5StickC (firmware balise), onglet « Balise M5StickC / ESP32 », choisissez le port,
    « Connecter ». Le logiciel affiche son nom et ses adresses Wi-Fi et Bluetooth : rien n'est
    encore émis.
 2. Choisissez Wi-Fi, Bluetooth ou les deux, la durée, puis « Allumer la balise ». Bandeau
-   rouge « M5STICKC, BALISE EN COURS » dans la fenêtre.
+   rouge « BALISE M5STICKC EN COURS » (ou « BALISE ESP32 EN COURS ») dans la fenêtre.
 3. Vérifiez : le Pineapple (Recon) doit lister le point d'accès « OSE-TEST-xxxx », l'appli
    WiGLE l'appareil Bluetooth ; en mode localisation, la jauge doit monter quand vous vous en
    approchez.

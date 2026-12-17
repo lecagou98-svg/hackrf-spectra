@@ -3,8 +3,10 @@ de test bornés aux bandes libres."""
 
 import os
 import time
+from pathlib import Path
 
 import numpy as np
+
 import pytest
 
 from hackrf_spectra.dsp.stimulus import (KIND_BABBLE, KIND_FILE, KIND_PINK, KIND_SIREN, KIND_TONE, RATE,
@@ -673,7 +675,23 @@ def test_beacon_controller_reads_events():
     assert "OSE-TEST-1A2B" in d and "24:0A:C4:00:1A:2B 2 dBm" in d and "arrêt : fin" in d
     other = BeaconController(FakeBeaconPort())
     other.feed(b'{"format":"hackrf-spectra-scanner","version":1}\n')
-    assert "m5stick-balise" in other.error
+    assert "m5stick-balise" in other.error and "esp32-balise" in other.error
+    assert bc.device_label() == "Balise M5StickC"
+
+
+def test_esp32_beacon_speaks_the_same_protocol():
+    bc = BeaconController(FakeBeaconPort())
+    bc.feed(HELLO_B.replace(b"M5StickC Plus", b"ESP32 D1 Mini"))
+    assert bc.hello["nom"] == "OSE-TEST-1A2B" and bc.device_label() == "Balise ESP32"
+    root = Path(__file__).resolve().parents[1] / "firmware"
+    esp = (root / "esp32-balise" / "esp32-balise.ino").read_text(encoding="utf-8")
+    m5 = (root / "m5stick-balise" / "m5stick-balise.ino").read_text(encoding="utf-8")
+    assert '\\"materiel\\":\\"ESP32 D1 Mini\\"' in esp
+    # Mêmes garde-fous que la balise M5StickC : rien au démarrage, durée bornée, puissance réduite.
+    for needle in ("MAX_MINUTES = 30", "WIFI_POWER_2dBm", "ESP_PWR_LVL_N0", "ADV_TYPE_NONCONN_IND",
+                   "WiFi.mode(WIFI_OFF);\n  hello();", "esp_random()", "OSE-TEST-%02X%02X"):
+        assert needle in esp and needle in m5, needle
+    assert "WIFI_POWER_" not in esp.replace("WIFI_POWER_2dBm", "")
 
 
 def test_dialog_flipper_and_beacon_are_visible_and_logged(tmp_path):

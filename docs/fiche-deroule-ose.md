@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 17, décembre 2026, pour HackRF Spectra v0.19.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 18, décembre 2026, pour HackRF Spectra v0.20.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -1036,7 +1036,7 @@ signal suffisent.
   dans le dossier de la mission (par exemple un sous-dossier `captures`) et notez la pièce et
   l'heure : c'est la trace du signal pour le rapport.
 
-### 9.7 Émissions : porteuse, balayage, signal de test, Flipper, balise M5StickC (bandes libres)
+### 9.7 Émissions : porteuse, balayage, signal de test, Flipper, balise M5StickC ou ESP32 (bandes libres)
 
 Courte porteuse non modulée émise par le HackRF pour réveiller un objet qui sort de veille
 dès qu'il capte de l'énergie radio sur sa fréquence. Procédure complète :
@@ -1089,8 +1089,9 @@ puissance du Flipper (environ 12 dBm d'après son firmware) dépasse les 10 mW d
 433 MHz. 30 s au plus, 36 s par heure en 868,0–868,6 MHz, compté à part du HackRF. Si le
 Flipper refuse (région, Debug), rien n'est émis : prenez la porteuse HackRF.
 
-**Balise de test M5StickC** (« Stimulation » > « Balise de test M5StickC ») : firmware
-`firmware/m5stick-balise` (téléversement comme en 9.4, à la place du scanner). Point d'accès
+**Balise de test M5StickC ou ESP32** (« Stimulation » > « Balise de test M5StickC / ESP32 ») :
+firmware `firmware/m5stick-balise` (téléversement comme en 9.4, à la place du scanner) ou, sur
+une carte ESP32 D1 Mini, `firmware/esp32-balise` (14.5). Point d'accès
 Wi-Fi et/ou annonces Bluetooth « OSE-TEST-xxxx », 2 dBm / 0 dBm, 1 à 30 min, LED rouge
 allumée. Pour vérifier que le Pineapple et WiGLE la retrouvent, et s'entraîner au mode
 localisation. Ses adresses sont dans `stimulations.csv` : ne pas la confondre avec un
@@ -1409,7 +1410,7 @@ un connecteur desserré ou un niveau anormalement bas en mission. Détails : `do
 
 ---
 
-## 14. Essais de détection avec des implants de test (Hak5, O.MG)
+## 14. Essais de détection avec des implants de test (Hak5, O.MG, kit bon marché)
 
 But : vérifier, **chez vous ou au bureau, sur votre propre matériel**, que la chaîne de détection
 fonctionne (HackRF, Pineapple, M5StickC, alertes, localisation) et chronométrer le temps pour
@@ -1498,6 +1499,202 @@ Radio : Wi-Fi 802.11b/g/n, 2,412–2,4835 GHz ; il rejoint le réseau indiqué d
 2. Attendu et consignes : comme le Key Croc. Contrôle physique : derrière chaque écran et
    vidéoprojecteur, tout boîtier intercalé sur le câble HDMI.
 
+### 14.5 ESP32 D1 Mini : programmation et essai « module Wi-Fi bon marché »
+
+**Pourquoi.** Beaucoup de caméras et de micros espions bon marché sont bâtis sur un module
+Espressif ESP32 ou ESP8266. Une carte ESP32 D1 Mini (module ESP32-WROOM-32, port USB-C) avec le
+firmware `firmware/esp32-balise` joue cet implant : point d'accès Wi-Fi et/ou annonces Bluetooth
+« OSE-TEST-xxxx », **Wi-Fi 2 dBm, Bluetooth 0 dBm**, 1 à 30 min, **uniquement sur commande du
+PC**, LED de la carte allumée pendant l'émission, chaque émission notée dans `stimulations.csv`
+(bande 2400–2483,5 MHz, 100 mW PIRE au plus : la carte reste très en dessous). Elle n'émet rien
+au démarrage. Elle remplace le M5StickC comme balise, qui peut ainsi rester scanner pendant
+l'essai. Le firmware n'a pas encore été compilé ni essayé sur la carte : signalez toute erreur.
+
+#### A. Arduino IDE et paquet ESP32
+
+Comme le M5StickC (9.4, partie A) : Arduino IDE 2, paquet **esp32 by Espressif Systems**
+**3.3.x** (3.3.13 conseillée), **pas** la 4.x. Si c'est déjà fait pour le M5StickC, rien à refaire.
+
+#### B. Brancher la carte, test « bonjour » et sens de la LED
+
+1. Câble USB-C **de données**. La carte s'allume dès qu'elle est branchée (pas de bouton
+   marche).
+2. **Gestionnaire de périphériques** > **Ports (COM et LPT)** : une ligne « **USB-SERIAL CH340
+   (COMx)** » ou contenant « **CH9102** » apparaît, selon le convertisseur de votre lot (il est
+   écrit sur la petite puce près du port USB). Sans ligne : installez le pilote CH340 ou CH9102
+   du fabricant WCH (wch-ic.com, rubrique Downloads, « CH341SER » pour le CH340, « CH9102 » /
+   « CH343SER » pour le CH9102), puis débranchez et rebranchez.
+3. **File > New Sketch**, effacez tout et collez :
+
+```cpp
+void setup() {
+  Serial.begin(115200);
+  pinMode(2, OUTPUT);
+}
+
+void loop() {
+  digitalWrite(2, HIGH);
+  Serial.println("bonjour : broche 2 HAUTE");
+  delay(2000);
+  digitalWrite(2, LOW);
+  Serial.println("bonjour : broche 2 BASSE");
+  delay(2000);
+}
+```
+
+4. **Tools > Board > esp32 > ESP32 Dev Module**, puis **Tools > Port** : le port du point 2.
+   Laissez les autres réglages du menu **Tools** par défaut.
+5. **Upload** (la flèche). Attendez « **Done uploading** » (ou « Hard resetting via RTS pin »).
+6. **Tools > Serial Monitor**, **115200 baud**. Regardez la LED bleue de la carte en lisant
+   les lignes : notez si elle s'allume sur « **HAUTE** » (cas courant) ou sur « **BASSE** ».
+
+| Ce que vous voyez | Ce que cela veut dire |
+| --- | --- |
+| « bonjour » toutes les 2 s, LED allumée sur HAUTE | Tout est bon : partie C sans rien changer |
+| « bonjour » toutes les 2 s, LED allumée sur BASSE | LED inversée : à la partie C, réglez `LED_ACTIVE_HIGH = false` |
+| « bonjour » mais aucune LED ne clignote | Carte sans LED sur la broche 2 : la balise marche quand même, l'émission se voit seulement dans le logiciel |
+| « Connecting…….____ » puis « Failed to connect » | La carte n'est pas passée en mode programmation : refaites **Upload** en tenant le bouton **BOOT** (s'il existe) jusqu'à « Writing » ; sans bouton BOOT, essayez **Tools > Upload Speed > 115200** et un autre câble |
+| Caractères illisibles | Vitesse du moniteur différente de 115200 (quelques caractères au redémarrage sont normaux) |
+| Échec du téléversement, « port busy » | Moniteur série ou hackrf-spectra ouvert sur ce port : fermez-les |
+
+#### C. Installer le firmware de balise (une fois)
+
+1. **File > Open** : `C:\hackrf-spectra\firmware\esp32-balise\esp32-balise.ino`.
+2. Seulement si la LED était allumée sur « BASSE » à la partie B : remplacez
+   `LED_ACTIVE_HIGH = true` par `LED_ACTIVE_HIGH = false` (ligne `static const bool…`).
+3. **Tools > Board** = **ESP32 Dev Module**, **Tools > Port** = le port de la carte, **Upload**.
+4. **Tools > Serial Monitor**, 115200 baud, puis bouton **RST** (ou débranchez/rebranchez).
+   Vous devez lire une ligne :
+   `{"format":"hackrf-spectra-balise","version":1,"materiel":"ESP32 D1 Mini","nom":"OSE-TEST-…",…}`.
+   La LED reste **éteinte** : rien n'est émis. Notez le nom et les deux adresses (`wifi_mac`,
+   `ble_mac`) sur une étiquette collée sur la carte.
+5. **Fermez le moniteur série et Arduino IDE.**
+
+#### D. Essai de détection
+
+1. Pièce d'essai, REF faite **avant** (liste « Avant tout essai » ci-dessus).
+2. Menu **Stimulation > Balise de test M5StickC / ESP32**, cochez l'avertissement, port de la
+   carte, **Connecter** : « Balise prête : OSE-TEST-… ». Mode **Wi-Fi et Bluetooth**, 10 min,
+   **Allumer la balise**. La LED s'allume, le bandeau rouge « BALISE ESP32 EN COURS » s'affiche.
+3. Le PC alimente **et** pilote la carte : un collègue la cache au bout d'une rallonge USB
+   (3 à 5 m). Débranchée, la carte s'éteint aussitôt : arrêtez la balise depuis le logiciel
+   avant de la débrancher, pour que l'arrêt soit noté.
+4. Déroulé commun, points 1 à 5. Attendu : balises Wi-Fi au HackRF sur le canal 6
+   (2437 MHz) ; nouveau point d'accès « OSE-TEST-… » au Pineapple et au M5StickC avec la
+   **piste « module connecté : Espressif (ESP32) »** ; annonces BLE au M5StickC ; alerte
+   « nouvel émetteur » dans la chronologie ; localisation par le mode localisation.
+5. Variante plus difficile : mode **Bluetooth** seul (une seule annonce toutes les 100 ms à
+   0 dBm) : seul le M5StickC ou WiGLE la voit ; le HackRF la noie dans le Wi-Fi.
+6. **Arrêter** à la fin. `stimulations.csv` contient la ligne « Balise ESP32 » avec les adresses :
+   ne la confondez pas avec un appareil du client.
+
+### 14.6 Tile Mate : traceur Bluetooth
+
+Radio : Bluetooth basse consommation, 2,4 GHz, portée annoncée 105 m (350 ft), pile intégrée
+non remplaçable de 3 ans (Life360, page « Tile Models »). Le scanner M5StickC (firmware version 2)
+le reconnaît : « **Tile (activé)** » (service 0xFEED) ou « Tile (non activé) » (0xFEEC).
+
+1. Avant l'essai : faites une REF sans le Tile. Laissez-le **non activé** (sorti de l'emballage)
+   pour un premier essai, puis activez-le dans l'appli Tile ou Life360 pour le second.
+2. Cachez-le (sac, voiture, sous un meuble). Scanner M5StickC en direct (9.4 D) dans la zone.
+3. Attendu : ligne rouge en tête de la liste « Tile (activé) » ou « (non activé) », adresse
+   fixe ; nouvel appareil dans l'inventaire et alerte « nouvel émetteur » s'il n'était pas dans
+   la REF. Le Tile **ne dit pas s'il est séparé** de son propriétaire : contrairement à un
+   AirTag, pas d'alerte « traceur » sans REF ; c'est la REF ou la persistance d'un relevé à
+   l'autre qui le désigne.
+4. Localisez : mode localisation (Ctrl+L), source **M5StickC**, adresse du Tile (une mesure
+   toutes les 8 s environ : avancez lentement). Confirmez en le faisant sonner depuis l'appli.
+5. Au HackRF : quelques pointes brèves sur 2402, 2426 et 2480 MHz, indiscernables d'une montre :
+   le HackRF seul ne suffit pas pour un traceur BLE.
+
+### 14.7 Caméra Wi-Fi Tapo C100
+
+Radio : Wi-Fi 802.11b/g/n **2,4 GHz seulement** (fiche TP-Link). Enregistre aussi sur carte
+microSD. À n'installer que dans votre pièce d'essai, en filmant un mur : elle filme et peut
+enregistrer le son.
+
+1. **Mise en service sur votre réseau d'essai** (partage de connexion du téléphone `OSE-TEST`,
+   pas le Wi-Fi d'un client) avec l'appli Tapo. Pendant la mise en service, la caméra crée son
+   propre réseau « **Tapo_Cam_xxxx** » : lancez le Pineapple ou le M5StickC à ce moment, le
+   logiciel signale la **piste « nom évoquant une caméra »**.
+2. **Essai A, au repos** (personne ne regarde l'image). Attendu : un **client** associé à
+   `OSE-TEST` au Pineapple (adresse TP-Link : le logiciel ne la classe pas « caméra », car TP-Link
+   fait aussi des box et des répéteurs) ; au HackRF, salves sur le canal du point d'accès ;
+   panneau « Émetteurs intermittents » : **intermittent**.
+3. **Essai B, image regardée** dans l'appli (vue en direct) : la caméra envoie la vidéo en
+   continu. Attendu : bloc de 20 MHz plein sur le canal, « Activité » élevée, panneau
+   « Émetteurs intermittents » : **continu**. Faites bouger quelqu'un devant l'objectif : le débit
+   monte. C'est la signature d'une caméra qui diffuse.
+4. **Essai C, détection de mouvement** (si réglée dans l'appli) : la caméra envoie une alerte
+   à chaque mouvement : salves corrélées à vos passages devant elle.
+5. Localisez (mode localisation, source Pineapple sur le client, ou HackRF en zoom sur le
+   canal). Leçon : une caméra cliente de la box ne diffuse **aucun nom** ; c'est la liste des
+   clients et l'activité qui la trahissent. Débranchée du réseau et en enregistrement sur
+   carte microSD seule, elle n'émet plus rien : inspection optique (détecteur de lentilles).
+
+### 14.8 Talkies-walkies PMR446 en VOX : micro analogique et test de corrélation
+
+Radio : PMR446, FM analogique, 16 canaux de 446,00625 à 446,19375 MHz, espacés de 12,5 kHz,
+500 mW PAR au plus, utilisation libre (autorisation générale, Arcep ; décision ECC (15)05).
+Un talkie en **VOX** (émission déclenchée par la voix) posé dans une pièce est exactement un
+micro espion analogique : il émet quand on parle et retransmet le son.
+
+1. Les deux talkies sur le **même canal**, codes CTCSS/DCS **désactivés**, puissance basse si
+   le modèle le permet. Activez le **VOX** sur le talkie qui joue le micro (sensibilité moyenne).
+   Notez le canal (canal 1 = 446,00625 MHz ; canal n = 446,00625 + (n − 1) × 0,0125 MHz).
+2. REF faite sans talkie. Cachez le talkie VOX dans la pièce ; l'autre reste éteint ou loin
+   (sinon c'est lui que vous trouverez).
+3. Balayage 440–450 MHz (25 kHz) et panneau « Émetteurs intermittents ». Parlez ou lancez
+   « Stimulation acoustique » : une raie apparaît sur le canal à chaque déclenchement du VOX,
+   classée **intermittent**. Le silence la fait disparaître : une REF faite en silence ne
+   la contenait pas.
+4. **Test de corrélation** (9.8 A) : double-clic sur la raie, zoom, écoute **FM étroite**,
+   puis « Test de corrélation acoustique ». Attendu : **Corrélé**, retard de quelques ms
+   (analogique). Témoin : une station FM doit sortir « Non corrélé ». Si le VOX ne suit pas les
+   hachures du motif (il reste ouvert quelques secondes après chaque son), le calcul sur le
+   son démodulé reste valable ; le calcul sur le niveau radio seul peut sortir « Douteux ».
+5. Écoute : vous entendez la pièce dans le panneau d'écoute. Faites-le **devant le client**
+   en démonstration seulement avec votre propre talkie et votre propre voix.
+6. Localisez au niveau (mode zoom, mode localisation source HackRF) en faisant parler
+   quelqu'un en continu, ou avec la stimulation acoustique en boucle.
+7. Seuil du VOX : « Séquence sonore programmable », modèle « Seuil VOX : volume croissant » ;
+   notez le volume qui déclenche.
+
+### 14.9 Vieux téléphone 4G + carte SIM : micro GSM et voies montantes
+
+Radio : un téléphone émet vers le relais sur la **voie montante** (6.1). Le forfait 2 € de
+Free Mobile (sans engagement ; 2 h d'appels, 4G, quantité de données limitée : vérifiez sur
+mobile.free.fr) suffit. Free utilise 700, 900, 1800, 2100 et 2600 MHz, **pas** 800 MHz
+(Arcep, patrimoine de fréquences) : ses voies montantes 4G sont 703–733, 880–915, 1710–1785,
+1920–1980 et 2500–2570 MHz. Le téléphone joue le **micro GSM / 4G** (on l'appelle, il décroche,
+on écoute la pièce) ou le **traceur cellulaire** (il envoie sa position de temps en temps).
+
+1. Préparation : SIM activée, Wi-Fi et Bluetooth du téléphone **coupés** (sinon vous le
+   trouverez par le Wi-Fi). Si le téléphone le propose (Accessibilité, ou réglage d'appel),
+   activez le **décroché automatique** ; sinon un collègue décrochera.
+2. REF de la pièce, **tous les autres téléphones sortis ou en mode avion** (les vôtres compris).
+   Onglet Chronologie : cochez **« Pièce sans téléphone actif »**.
+3. Cachez le téléphone allumé. Balayage plan **« Voies montantes 2G/3G/4G/5G »**.
+4. **Essai A, veille** : 15 min. Attendu : rien, ou de rares salves (mise à jour de position,
+   parfois plusieurs minutes d'écart). Un téléphone en veille est **difficile à voir** :
+   c'est normal. Panneau « Émetteurs intermittents » : **salve unique** ou rien.
+5. **Essai B, appel** : appelez-le depuis un autre téléphone **hors de la pièce**, décrochage.
+   Attendu : émission continue et forte dans une voie montante (souvent 1710–1785 MHz),
+   alerte orange « ⚠ TÉLÉPHONE en émission » même si la bande existait à la REF. Notez la
+   bande. Raccrochez au bout de 2 min.
+6. **Essai C, données** : depuis le téléphone, avant de le cacher, lancez l'envoi d'une photo
+   (messagerie) ou une page web qui se recharge : blocs de quelques MHz qui apparaissent et
+   disparaissent. Attention au volume de données du forfait.
+7. Localisez pendant un appel (mode localisation, source HackRF en zoom sur la bande vue à
+   l'essai B ; antenne 700–2700 MHz). Faites le tour de la pièce : un téléphone **voisin**
+   donne un niveau qui ne monte pas.
+8. Décochez « Pièce sans téléphone actif » dès qu'un téléphone est rallumé. Notez dans la
+   pièce : bande vue, délai de détection en veille, distance de la dernière mesure.
+
+Le test de corrélation acoustique ne marche pas sur un téléphone en appel : la voix est
+numérique et l'émission ne suit pas le son (6.3). C'est l'alerte « téléphone » et le niveau
+qui le trouvent.
+
 Ce que ces essais montrent : les implants Wi-Fi sont repérables **tant qu'ils émettent**. En mode
 client, leur trace est faible (salves sur un canal déjà occupé). Les implants qui stockent sans
 émettre (Rubber Ducky, Bash Bunny, Shark Jack, LAN Turtle, Packet Squirrel) ne se trouvent qu'à
@@ -1533,6 +1730,12 @@ la fouille physique.
 - ANSSI, « La protection du secret des correspondances et de la vie privée » (art. 226-3,
   arrêté du 4 juillet 2012) :
   https://cyber.gouv.fr/reglementation/reglementation-identite-confiance-numerique/protection-secret-des-correspondances-et-de-la-vie-privee/
+- Kit bon marché (14.5 à 14.9) : TP-Link, fiche technique Tapo C100 (Wi-Fi 802.11b/g/n 2,4 GHz) ;
+  Life360, « Tile Models » (Tile Mate : portée 350 ft, pile non remplaçable 3 ans) ; ECC Decision (15)05
+  (PMR446 analogique, 16 canaux 446,0–446,2 MHz, 500 mW PAR) et Arcep, « Utilisation des fréquences sous le
+  régime d'autorisation générale » (PMR 446) ; Arcep, « Le patrimoine de fréquences des opérateurs mobiles »
+  (Free : 700, 900, 1800, 2100, 2600, 3400–3800 MHz) ; Free Mobile, fiche du forfait 2 € ;
+  espboards.dev, « WEMOS D1 MINI ESP32 » (ESP32-WROOM-32, LED sur GPIO 2) ; WCH (pilotes CH340 / CH9102).
 - Great Scott Gadgets, documentation HackRF One (puissance d'émission maximale typique,
   ampli RF ~11 dB, gain IF d'émission 0–47 dB) : https://hackrf.readthedocs.io
 - ANFR, Tableau national de répartition des bandes de fréquences (TNRBF).
