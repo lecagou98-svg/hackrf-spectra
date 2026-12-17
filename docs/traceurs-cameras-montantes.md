@@ -1,4 +1,4 @@
-# Traceurs Bluetooth, caméras Wi-Fi et voies montantes (v0.14.0)
+# Traceurs Bluetooth, caméras Wi-Fi et voies montantes (v0.17.0)
 
 Trois aides à l'identification, toutes en **réception seule**. Aucune ne rend un appareil
 légitime : seule la liste blanche, remplie à la main, le fait.

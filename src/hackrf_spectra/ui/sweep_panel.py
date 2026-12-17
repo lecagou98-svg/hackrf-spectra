@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as _dt
 import time
 from pathlib import Path
@@ -79,6 +80,7 @@ class SweepPanel(QtCore.QObject):
         self.persistence = Persistence()
         self.writer: Optional[SweepCsvWriter] = None
         self.reference = None
+        self.reference_raw = None   # référence telle que lue, avant correction d'antenne
         self.reference_name: Optional[str] = None
         # Renvoie vrai si la pièce en cours est déclarée sans téléphone actif (branché par le panneau Mission).
         self.phone_free: Callable[[], bool] = lambda: False
@@ -695,6 +697,7 @@ class SweepPanel(QtCore.QObject):
     def set_reference(self, path: Optional[str | Path]) -> None:
         if path is None:
             self.reference = None
+            self.reference_raw = None
             self.reference_name = None
             self.view.set_reference(None, None)
             self.file_label.setText("")
@@ -702,10 +705,27 @@ class SweepPanel(QtCore.QObject):
             return
         rec = read_sweep_csv(path)
         self.reference = rec
+        self.reference_raw = rec
         self.reference_name = Path(path).name
         self.view.set_reference(rec.freqs, rec.max_db)
         self._update_table()
         self.file_label.setText(f"Référence (vert) : {Path(path).name}, {rec.lines} lignes, crête par case")
+
+    def set_reference_offsets(self, offsets_db: Optional[np.ndarray]) -> None:
+        """Corrige les niveaux de la référence (écart de gain d'antenne, en dB par case ; None : aucun)."""
+        raw = self.reference_raw
+        if raw is None:
+            return
+        if offsets_db is None or not np.any(offsets_db):
+            rec = raw
+        else:
+            rec = dataclasses.replace(raw, max_db=(raw.max_db + offsets_db).astype(np.float32),
+                                      mean_db=(raw.mean_db + offsets_db).astype(np.float32))
+        if rec is self.reference:
+            return
+        self.reference = rec
+        self.view.set_reference(rec.freqs, rec.max_db)
+        self._update_table()
 
     def _load_reference(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(self._parent_widget, "Relevé de référence", "",

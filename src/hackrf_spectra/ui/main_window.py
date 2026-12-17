@@ -18,13 +18,17 @@ from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
 from ..hw.listener import Listener
 from ..hw.source import HackRFSource, SimulatedSource, Source, TunerSettings
 from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGains, SweepSource
+from .checklist_panel import ChecklistPanel
 from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
 from .timeline_panel import TimelinePanel
 from .spectrum_view import SpectrumView
 from .surveillance_dialog import SurveillanceController, SurveillanceDialog
-from .stimulation_dialog import StimulationDialog
+from .correlation_dialog import CorrelationDialog
+from .intermittent_panel import IntermittentPanel
+from .stimulation_dialog import (TAB_AUDIO, TAB_BEACON, TAB_CARRIER, TAB_FLIPPER, TAB_SEQUENCE, TAB_SWEEP,
+                                 TAB_TEST, StimulationDialog)
 from .sweep_panel import SweepPanel
 
 SAMPLE_RATES_MHZ = (2.0, 4.0, 8.0, 10.0, 12.5, 16.0, 20.0)
@@ -105,6 +109,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_mission_dock()
         self._build_flipper_dock()
         self._build_timeline_dock()
+        self._build_intermittent_dock()
+        self._build_checklist_dock()
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -317,6 +323,47 @@ class MainWindow(QtWidgets.QMainWindow):
         self.timeline.alert_raised.connect(lambda text: self.statusBar().showMessage(text, 20000))
         self.timeline.alerts_changed.connect(self._on_timeline_alerts)
 
+    def _mission_info(self) -> tuple:
+        m = self.mission.mission
+        return (m.folder if m is not None else None), self.mission.zone_box.currentText().strip()
+
+    def _build_intermittent_dock(self) -> None:
+        self.intermittent = IntermittentPanel(self, mission_info=self._mission_info)
+        self.intermittent.tune_requested.connect(self._on_sweep_tune)
+        scroll = QtWidgets.QScrollArea()
+        scroll.setWidget(self.intermittent.widget)
+        scroll.setWidgetResizable(True)
+        dock = QtWidgets.QDockWidget("Émetteurs intermittents", self)
+        dock.setObjectName("intermittents")
+        dock.setWidget(scroll)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.tabifyDockWidget(self.mission_dock, dock)
+        self.mission_dock.raise_()
+        self.intermittent_dock = dock
+        action = dock.toggleViewAction()
+        action.setText("Émetteurs intermittents (occupation, maximum)")
+        self.view_menu.addAction(action)
+
+    def _build_checklist_dock(self) -> None:
+        self.checklist = ChecklistPanel(self.mission, self)
+        dock = QtWidgets.QDockWidget("Liste de contrôle", self)
+        dock.setObjectName("liste-controle")
+        dock.setWidget(self.checklist.widget)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.tabifyDockWidget(self.mission_dock, dock)
+        self.mission_dock.raise_()
+        self.checklist_dock = dock
+        action = dock.toggleViewAction()
+        action.setText("Liste de contrôle par pièce")
+        self.view_menu.addAction(action)
+        self.checklist.progress_changed.connect(
+            lambda done, total: dock.setWindowTitle(f"Liste de contrôle ({100 * done // total} %)" if total
+                                                    else "Liste de contrôle"))
+
     def _on_timeline_alerts(self, n: int) -> None:
         self.timeline_dock.setWindowTitle(f"Chronologie par pièce ({n} alerte{'s' if n > 1 else ''})" if n
                                           else "Chronologie par pièce")
@@ -341,6 +388,9 @@ class MainWindow(QtWidgets.QMainWindow):
         loc = self.hardware_menu.addAction("Mode localisation (jauge et bip)…")
         loc.setShortcut(QtGui.QKeySequence("Ctrl+L"))
         loc.triggered.connect(self.open_locator)
+        self.hardware_menu.addSeparator()
+        profiles = self.hardware_menu.addAction("Profils d'antenne (gain par bande)…")
+        profiles.triggered.connect(lambda: self.mission.show_antenna_profiles())
         self._build_surveillance_menu()
         self._build_stimulation_menu()
         self._build_help_menu()
@@ -397,13 +447,37 @@ class MainWindow(QtWidgets.QMainWindow):
         self.listen.enable_check.setChecked(True)
 
     def _build_stimulation_menu(self) -> None:
-        """Menu « Stimulation » : son pour les micros VOX, porteuse courte dans les bandes libres."""
+        """Menu « Stimulation » : sons pour les micros VOX ; émissions HackRF dans les bandes libres."""
         self.stimulation: Optional[StimulationDialog] = None
         self.stimulation_menu = self.menuBar().addMenu("Stimulation")
-        audio = self.stimulation_menu.addAction("Stimulation acoustique (micros VOX)…")
-        audio.triggered.connect(lambda: self.show_stimulation(0))
-        carrier = self.stimulation_menu.addAction("Porteuse de réveil HackRF (bandes libres)…")
-        carrier.triggered.connect(lambda: self.show_stimulation(1))
+        entries = (("Stimulation acoustique (micros VOX)…", TAB_AUDIO),
+                   ("Séquence sonore programmable…", TAB_SEQUENCE),
+                   (None, None),
+                   ("Porteuse de réveil HackRF (bandes libres)…", TAB_CARRIER),
+                   ("Balayage de porteuses (bandes libres)…", TAB_SWEEP),
+                   ("Signal de test d'antenne (bandes libres)…", TAB_TEST),
+                   (None, None),
+                   ("Porteuse de réveil Flipper Zero (868–870 MHz)…", TAB_FLIPPER),
+                   ("Balise de test M5StickC (Wi-Fi / Bluetooth)…", TAB_BEACON))
+        for text, tab in entries:
+            if text is None:
+                self.stimulation_menu.addSeparator()
+                continue
+            action = self.stimulation_menu.addAction(text)
+            action.triggered.connect(lambda _checked=False, t=tab: self.show_stimulation(t))
+        self.stimulation_menu.addSeparator()
+        self.correlation: Optional[CorrelationDialog] = None
+        corr = self.stimulation_menu.addAction("Test de corrélation acoustique (preuve d'un micro)…")
+        corr.triggered.connect(self.show_correlation)
+
+    def show_correlation(self) -> CorrelationDialog:
+        if self.correlation is None:
+            self.correlation = CorrelationDialog(self, get_listener=lambda: self.listener,
+                                                 mission_info=self._mission_info)
+        self.correlation.refresh_target()
+        self.correlation.show()
+        self.correlation.raise_()
+        return self.correlation
 
     def show_stimulation(self, tab: int = 0) -> StimulationDialog:
         if self.stimulation is None:
@@ -456,8 +530,9 @@ class MainWindow(QtWidgets.QMainWindow):
         QtWidgets.QMessageBox.about(
             self, "À propos de HackRF Spectra",
             f"HackRF Spectra {__version__}, {edition.label()}\n"
-            "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que la porteuse\n"
-            "de réveil du menu Stimulation, dans les bandes libres.\n"
+            "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que depuis le menu\n"
+            "Stimulation (porteuses HackRF ou Flipper, balise M5StickC), dans les bandes\n"
+            "libres, à faible puissance, avec journal.\n"
             "Licence GPL-3.0-or-later."
             + ("\n\nFiche de déroulé OSE : " + (str(path) if path else "introuvable")
                if edition.with_intelliris() else ""))
@@ -1006,6 +1081,7 @@ class MainWindow(QtWidgets.QMainWindow):
         freqs = frequency_axis(settings.center_hz, settings.sample_rate, db.size)
         self.view.set_axis(freqs)
         self.view.update_spectrum(db, self.processor.max_hold if self.processor.max_hold_enabled else None)
+        self.intermittent.feed(freqs, db, unit="dBFS")
 
         f, level = peak(freqs, db)
         self.peak_status.setText(f"Pic : {f / 1e6:.4f} MHz, {level:.1f} dBFS")
@@ -1038,6 +1114,9 @@ class MainWindow(QtWidgets.QMainWindow):
             self.peak_status.setText(f"Pic : {freqs[i] / 1e6:.4f} MHz, {frame.peak[i]:.1f} dB")
             self.sat_status.setText("Niveau proche de la saturation : baissez les gains"
                                     if frame.peak[i] > SWEEP_SATURATION_DB else "")
+            self.intermittent.feed(freqs, frame.peak, unit="dB",
+                                   threshold_db=self.sweep.effective_threshold(frame.new_sweeps),
+                                   floor=self.sweep._floor)
         self._count_frame(lambda: f"{frame.total_sweeps} balayages ({frame.sweeps_per_second:.1f}/s)")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -1049,6 +1128,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self.flipper.shutdown()
         if self.stimulation is not None:
             self.stimulation.shutdown()
+        if self.correlation is not None:
+            self.correlation.shutdown()
+        self.intermittent.shutdown()
         self.timeline.shutdown()
         self.sweep.shutdown()
         self.stop()
