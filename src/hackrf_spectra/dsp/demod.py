@@ -253,6 +253,8 @@ class DemodOutput:
     level_db: float              # niveau du canal (dBFS), nan si rien de traité
     squelch_open: bool
     in_band: bool
+    # Son démodulé avant squelch, bip et volume (test de corrélation) ; vide en « Niveau seul ».
+    raw: Optional[np.ndarray] = None
 
 
 class Demodulator:
@@ -363,12 +365,13 @@ class Demodulator:
             self._sq_open = level >= s.squelch_db
         a = self._demod(z)
         a = self.resampler.process(self.audio_lp.process(a))
+        raw = a.astype(np.float32, copy=True) if self.mode.audio else np.zeros(0, np.float32)
         if s.beep:
             a = self._beep(a.size, level)
         elif not self.mode.audio or not self._sq_open:
             a = np.zeros_like(a)
         a = np.clip(a * float(s.volume), -1.0, 1.0).astype(np.float32)
-        return DemodOutput(a, level, self._sq_open, True)
+        return DemodOutput(a, level, self._sq_open, True, raw)
 
     def _demod(self, z: np.ndarray) -> np.ndarray:
         key = self.mode.key

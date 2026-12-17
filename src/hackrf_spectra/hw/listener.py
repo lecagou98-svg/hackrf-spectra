@@ -10,7 +10,7 @@ import threading
 import time
 from collections import deque
 from dataclasses import replace
-from typing import Optional
+from typing import Callable, Optional
 
 import numpy as np
 
@@ -37,6 +37,10 @@ class Listener:
         self.in_band = True
         self.squelch_open = False
         self.error: Optional[str] = None
+        # Test de corrélation : reçoit (heure, son démodulé brut, niveau dBFS) à chaque bloc.
+        self.tap: Optional[Callable[[float, np.ndarray, float], None]] = None
+        # Vrai : rien n'est envoyé à la carte son (le haut-parleur reste libre pour le son de test).
+        self.muted = False
 
     # -- réglages (appelé depuis l'interface) ---------------------------------------
     def update(self, settings: ListenSettings) -> None:
@@ -88,10 +92,15 @@ class Listener:
         out = self._demod.process(iq)
         self.in_band = out.in_band
         self.squelch_open = out.squelch_open
+        now = time.monotonic()
         if np.isfinite(out.level_db):
             with self._lock:
-                self._levels.append((time.monotonic(), out.level_db))
-        if self.fifo is not None:
+                self._levels.append((now, out.level_db))
+        tap = self.tap
+        if tap is not None:
+            raw = out.raw if out.raw is not None else np.zeros(0, np.float32)
+            tap(now, raw, out.level_db)
+        if self.fifo is not None and not self.muted:
             self.fifo.push(out.audio)
         return iq.size
 

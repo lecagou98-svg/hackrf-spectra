@@ -67,6 +67,7 @@ class Observation:
     zone: str = ""                # renseignés à l'import dans la mission
     source: str = ""
     ble_aleatoire: Optional[bool] = None  # type d'adresse BLE, si l'outil le donne
+    adv: str = ""                 # annonce BLE brute en hexadécimal (scanner M5StickC, firmware v2)
 
     def to_json(self) -> dict:
         d = {"mac": self.mac, "techno": self.techno, "t": round(self.t, 1)}
@@ -81,6 +82,8 @@ class Observation:
         d["zone"], d["source"] = self.zone, self.source
         if self.ble_aleatoire is not None:
             d["ble_aleatoire"] = self.ble_aleatoire
+        if self.adv:
+            d["adv"] = self.adv
         return d
 
     @classmethod
@@ -88,7 +91,7 @@ class Observation:
         return cls(mac=d["mac"], techno=d["techno"], t=float(d["t"]), rssi=d.get("rssi"), nom=d.get("nom", ""),
                    freq_mhz=d.get("freq_mhz"), canal=d.get("canal"), fabricant_id=d.get("fabricant_id"),
                    ap=d.get("ap"), nombre=int(d.get("nombre", 1)), zone=d.get("zone", ""),
-                   source=d.get("source", ""), ble_aleatoire=d.get("ble_aleatoire"))
+                   source=d.get("source", ""), ble_aleatoire=d.get("ble_aleatoire"), adv=d.get("adv", ""))
 
 
 @dataclass
@@ -428,7 +431,16 @@ def scanner_line_to_observation(d: dict, t: float) -> Optional[Observation]:
         return Observation(mac, WIFI_AP, t, rssi, str(d.get("ssid") or ""), wifi_channel_to_mhz(ch), ch)
     addr = d.get("addr")
     return Observation(mac, BLE, t, rssi, str(d.get("name") or ""), fabricant_id=_int(d.get("mfg")),
-                       ble_aleatoire=None if addr not in ("public", "random") else addr == "random")
+                       ble_aleatoire=None if addr not in ("public", "random") else addr == "random",
+                       adv=_adv_hex(d.get("adv")))
+
+
+def _adv_hex(value) -> str:
+    """Annonce BLE brute (hexadécimal, 31 octets au plus en scan passif) ; « » si invalide."""
+    text = str(value or "").strip().upper()
+    if not text or len(text) > 124 or len(text) % 2 or not all(c in "0123456789ABCDEF" for c in text):
+        return ""
+    return text
 
 
 def read_scanner_log(text: str, clock_offset_s: float = 0.0) -> ReadResult:

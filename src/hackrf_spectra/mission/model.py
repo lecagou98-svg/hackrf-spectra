@@ -79,6 +79,8 @@ class Survey:
     brut: Optional[str] = None
     balayages: int = 0
     reference: Optional[str] = None
+    # Copie du profil d'antenne utilisé (voir ``antennas.py``) ; pas exportée vers Intelliris.
+    profilAntenne: Optional[dict] = None
 
     def exchange_entry(self, devices_comment=None) -> dict:
         """Partie « relevé » du manifeste Intelliris (sans les fichiers).
@@ -120,6 +122,13 @@ def _with_devices(signal: dict, text: str) -> dict:
 
 
 
+def default_client(sheet: Optional[MissionSheet], name: str = "") -> str:
+    """Client ou site proposé : le bien de la fiche Intelliris, sinon le nom de la mission."""
+    if sheet is not None:
+        return (sheet.bien or sheet.lieu or sheet.dossier or "").strip()
+    return re.sub(r"^\d{4}-\d{2}-\d{2}[ _-]*", "", name.strip()).strip()
+
+
 def missions_root(folder: str | Path) -> Path:
     """Dossier où ranger une nouvelle mission : jamais à l'intérieur d'une autre mission.
 
@@ -145,8 +154,16 @@ class Mission:
         self.device_whitelist: list[DeviceWhitelistEntry] = []
         self.surveys: list[Survey] = []
         self.window_s = DEFAULT_WINDOW_S
+        # Pièces déclarées sans téléphone actif : zone → date ISO de la déclaration.
+        self.phone_free: dict[str, str] = {}
         self._inventory: Optional[Inventory] = None
         self._presence_cache: dict = {}
+        # Client ou site contrôlé : sert à retrouver le contrôle précédent (voir ``history.py``).
+        self.client: str = default_client(sheet, name)
+        # Dossier du contrôle précédent choisi à la main (nom du dossier, à côté de celui-ci).
+        self.previous: Optional[str] = None
+        # Liste de contrôle par pièce : {zone en minuscules: {étape: {"etat", "le", "note"}}}.
+        self.checklist: dict = {}
 
     # -- création / ouverture ----------------------------------------------------
     @classmethod
@@ -185,7 +202,13 @@ class Mission:
         m.whitelist = [WhitelistEntry.from_json(d) for d in data.get("listeBlanche", [])]
         m.device_whitelist = [DeviceWhitelistEntry.from_json(d) for d in data.get("listeBlancheAppareils", [])]
         m.window_s = float(data.get("fenetreAppareilsS", DEFAULT_WINDOW_S))
-        m.surveys = [Survey(**s) for s in data.get("releves", [])]
+        m.phone_free = {str(k): str(v) for k, v in (data.get("piecesSansTelephone") or {}).items()}
+        known = set(Survey.__dataclass_fields__)
+        m.surveys = [Survey(**{k: v for k, v in s.items() if k in known}) for s in data.get("releves", [])]
+        if isinstance(data.get("client"), str) and data["client"].strip():
+            m.client = data["client"].strip()
+        m.previous = data.get("controlePrecedent") if isinstance(data.get("controlePrecedent"), str) else None
+        m.checklist = data.get("listeControle") if isinstance(data.get("listeControle"), dict) else {}
         (folder / SURVEYS_DIR).mkdir(exist_ok=True)
         return m
 
@@ -195,10 +218,28 @@ class Mission:
                 "listeBlanche": [e.to_json() for e in self.whitelist],
                 "listeBlancheAppareils": [e.to_json() for e in self.device_whitelist],
                 "fenetreAppareilsS": self.window_s,
+                "piecesSansTelephone": self.phone_free,
+                "client": self.client, "controlePrecedent": self.previous, "listeControle": self.checklist,
                 "releves": [asdict(s) for s in self.surveys]}
         tmp = self.folder / (STATE_NAME + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self.folder / STATE_NAME)
+
+    # -- pièces sans téléphone actif (surveillance des voies montantes) ----------------------
+    def phone_free_since(self, zone: str) -> Optional[str]:
+        z = zone.strip().lower()
+        return next((v for k, v in self.phone_free.items() if k.strip().lower() == z), None)
+
+    def set_phone_free(self, zone: str, on: bool, when: Optional[str] = None) -> None:
+        """Déclare (ou non) ``zone`` sans téléphone actif à partir de maintenant (ou ``when``)."""
+        zone = zone.strip()
+        if not zone:
+            raise ValueError("indiquez la pièce")
+        z = zone.lower()
+        self.phone_free = {k: v for k, v in self.phone_free.items() if k.strip().lower() != z}
+        if on:
+            self.phone_free[zone] = when or iso_now()
+        self.save()
 
     # -- appareils Wi-Fi / Bluetooth --------------------------------------------------------
     @property

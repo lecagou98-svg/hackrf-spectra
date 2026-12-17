@@ -35,6 +35,7 @@ PLAN_LABELS = {
     PLAN_ALL: "Toutes les bandes à risque : fiche T6 + complément 4G/5G (36 fenêtres)",
     "T6": "Fiche T6 seule (22 fenêtres)",
     "4G5G": "Complément 4G/5G et Wi-Fi 5 GHz seul (14 fenêtres)",
+    "MONTANT": "Voies montantes seules : téléphones et modules cellulaires (17 fenêtres)",
     PLAN_OVERVIEW: "Vue d'ensemble 1–6000 MHz (1 fenêtre, cases de 250 kHz)",
 }
 DWELL_CHOICES_S = (10, 20, 30, 60, 120)

@@ -22,9 +22,11 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from .. import __version__, edition, portable
 from ..inventory.model import DeviceWhitelistEntry, local_time
 from ..inventory.readers import TECHNO_LABELS, InventoryFileError
+from ..mission import history
+from ..mission.antennas import STORE_NAME as ANTENNA_STORE_NAME, AntennaStore, antenna_correction, survey_profile
 from ..mission.compare import WhitelistEntry, whitelist_tolerance
 from ..mission.intelliris import MANIFEST_NAME, MAX_SIGNALS, SURVEY_TYPES, MissionFileError, read_mission_sheet
-from ..mission.model import Mission, Survey, gains_text, iso_now
+from ..mission.model import STATE_NAME, SURVEYS_DIR, Mission, Survey, gains_text, iso_now
 from ..mission.recorder import SurveyRecorder
 from ..mission.report import render_survey_png
 from .sweep_panel import SweepPanel
@@ -34,15 +36,30 @@ ANTENNAS = ("Télescopique 40 MHz–6 GHz", "Lame 2,4/5/5,8 GHz", "700–2700 MH
 EXTERNAL_AMP_DB = 20
 
 
+def antenna_store_path(settings: Optional[QtCore.QSettings]) -> Path:
+    """Fichier des profils d'antenne : à côté du fichier de réglages (sur la clé en mode portable),
+    sinon dans le dossier de données de l'utilisateur."""
+    if settings is not None and settings.format() == QtCore.QSettings.IniFormat and settings.fileName():
+        return Path(settings.fileName()).parent / ANTENNA_STORE_NAME
+    base = QtCore.QStandardPaths.writableLocation(QtCore.QStandardPaths.AppDataLocation)
+    return Path(base or Path.home()) / ANTENNA_STORE_NAME
+
+
 class MissionPanel(QtCore.QObject):
     survey_finished = QtCore.Signal(object)
 
     def __init__(self, sweep: SweepPanel, parent: Optional[QtWidgets.QWidget] = None,
                  can_record: Callable[[], str] = lambda: "",
                  device_info: Callable[[], Optional[dict]] = lambda: None,
-                 settings: Optional[QtCore.QSettings] = None):
+                 settings: Optional[QtCore.QSettings] = None, antenna_store: Optional[AntennaStore] = None):
         super().__init__(parent)
         self.sweep = sweep
+        sweep.phone_free = self._current_zone_phone_free
+        self.antennas = antenna_store if antenna_store is not None else AntennaStore(antenna_store_path(settings))
+        # Relevé d'où vient la référence affichée (pour son antenne), s'il est connu.
+        self._reference_survey: Optional[Survey] = None
+        self._antenna_note = ""
+        self.history_report: Optional[history.HistoryReport] = None
         self._parent_widget = parent
         self._can_record = can_record
         self._device_info = device_info
@@ -97,8 +114,14 @@ class MissionPanel(QtCore.QObject):
         form.addRow("Type", self.type_box)
         self.antenna_box = QtWidgets.QComboBox()
         self.antenna_box.setEditable(True)
-        self.antenna_box.addItems(ANTENNAS)
-        form.addRow("Antenne", self.antenna_box)
+        self._fill_antennas()
+        self.antenna_profiles_button = QtWidgets.QPushButton("Profils…")
+        self.antenna_profiles_button.setToolTip("Gain de chaque antenne par bande : les relevés faits avec des antennes "
+                                                "différentes restent comparables (référence, contrôle précédent).")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.antenna_box, 1)
+        row.addWidget(self.antenna_profiles_button)
+        form.addRow("Antenne", row)
         self.ext_amp_check = QtWidgets.QCheckBox(f"Ampli externe {EXTERNAL_AMP_DB} dB branché")
         self.ext_amp_check.setToolTip("Noté dans le relevé et dans le nom des fichiers (-E20). "
                                       "L'ampli interne du HackRF se règle dans « Gains ».")
@@ -128,6 +151,27 @@ class MissionPanel(QtCore.QObject):
         self.ref_label = QtWidgets.QLabel()
         self.ref_label.setWordWrap(True)
         form.addRow(self.ref_label)
+
+        form.addRow(_section("Contrôle précédent chez ce client"))
+        self.client_edit = QtWidgets.QLineEdit()
+        self.client_edit.setPlaceholderText("Nom du client ou du site")
+        self.client_edit.setToolTip("Sert à retrouver le contrôle précédent : mission du même client rangée dans le "
+                                    "même dossier « Missions », la plus récente avant celle-ci.")
+        form.addRow("Client / site", self.client_edit)
+        self.previous_label = QtWidgets.QLabel()
+        self.previous_label.setWordWrap(True)
+        form.addRow(self.previous_label)
+        self.history_button = QtWidgets.QPushButton("Comparer au contrôle précédent")
+        self.history_choose = QtWidgets.QPushButton("Choisir…")
+        self.history_choose.setToolTip("Choisir à la main le dossier du contrôle précédent (mission.json).")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.history_button, 1)
+        row.addWidget(self.history_choose)
+        form.addRow(row)
+        self.history_ref_button = QtWidgets.QPushButton("Référence : relevé du contrôle précédent pour cette zone")
+        self.history_ref_button.setToolTip("Affiche en vert le relevé de la même pièce lors du contrôle précédent "
+                                           "(balayage final de préférence) et compare le balayage en cours à lui.")
+        form.addRow(self.history_ref_button)
 
         form.addRow(_section("Liste blanche (émetteurs légitimes)"))
         self.whitelist_list = QtWidgets.QListWidget()
@@ -242,6 +286,12 @@ class MissionPanel(QtCore.QObject):
         self.open_image.clicked.connect(self._on_open_image)
         self.survey_list.itemDoubleClicked.connect(lambda _item: self._on_open_image())
         self.export_button.clicked.connect(self._on_export)
+        self.antenna_profiles_button.clicked.connect(lambda: self.show_antenna_profiles())
+        self.antenna_box.currentTextChanged.connect(lambda _t: self._apply_antenna_correction())
+        self.client_edit.editingFinished.connect(self._on_client_edited)
+        self.history_button.clicked.connect(self._on_history)
+        self.history_choose.clicked.connect(self._ask_previous)
+        self.history_ref_button.clicked.connect(self._on_previous_reference)
         self.dev_import.clicked.connect(self._ask_import_devices)
         self.dev_pineapple.clicked.connect(self._open_pineapple)
         self.dev_coconut.clicked.connect(self._open_coconut)
@@ -278,7 +328,8 @@ class MissionPanel(QtCore.QObject):
     def _refresh_mission(self) -> None:
         m = self.mission
         has = m is not None
-        for w in (self.folder_button, self.wl_add, self.wl_remove, self.wl_import, self.use_as_ref,
+        for w in (self.client_edit, self.history_button, self.history_choose, self.history_ref_button,
+                  self.folder_button, self.wl_add, self.wl_remove, self.wl_import, self.use_as_ref,
                   self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.dev_pineapple, self.dev_coconut, self.dev_m5stick, self.window_spin,
                   self.dev_wl_add, self.dev_wl_manual, self.dev_wl_remove, self.dev_open_csv):
             w.setEnabled(has)
@@ -289,7 +340,11 @@ class MissionPanel(QtCore.QObject):
             self.dev_list.clear()
             self.dev_wl_list.clear()
             self.dev_summary.setText("")
+            self.client_edit.clear()
+            self.previous_label.setText("")
             return
+        self.client_edit.setText(m.client)
+        self._refresh_previous()
         self.window_spin.blockSignals(True)
         self.window_spin.setValue(m.window_s / 60)
         self.window_spin.blockSignals(False)
@@ -363,12 +418,15 @@ class MissionPanel(QtCore.QObject):
                                       survey_type, now)
         if survey_type != "REFERENCE":
             self._reference_for_zone(zone)
+        self._apply_antenna_correction()
         self._show_reference_warning()
         self.sweep.clear_signals()
         self.sweep.keep_signals = True
         self.recorder = SurveyRecorder(self.mission.surveys_dir / f"{name}_brut.csv", src.plan)
         self.sweep.add_sink(self.recorder.write_segments)
-        self._survey_start = {"name": name, "zone": zone, "type": survey_type, "antenna": antenna,
+        profile = self.antennas.get(antenna)
+        self._survey_start = {"profile": profile.to_json() if profile else None,
+                              "name": name, "zone": zone, "type": survey_type, "antenna": antenna,
                               "ext": ext, "gains": gains, "t0": time.time(), "note": self.note_edit.text().strip()}
         for w in (self.zone_box, self.type_box, self.antenna_box, self.ext_amp_check, self.new_sheet_button,
                   self.new_plain_button, self.open_button):
@@ -423,7 +481,7 @@ class MissionPanel(QtCore.QObject):
                         fin=iso_now(end), frequenceMinHz=fmin, frequenceMaxHz=fmax, resolutionHz=rec.resolution(),
                         reglages=settings, note=note, signaux=signals, image=png_name, donnees=csv_name,
                         brut=rec.raw_path.name if rec.raw_path else None, balayages=rec.passes,
-                        reference=self.sweep.reference_name)
+                        reference=self.sweep.reference_name, profilAntenne=start.get("profile"))
         ref = self.sweep.reference
         ext_txt = f", ampli externe {start['ext']} dB" if start["ext"] else ""
         title = (f"{survey.zone} · {SURVEY_TYPES[survey.type]} · "
@@ -438,8 +496,12 @@ class MissionPanel(QtCore.QObject):
                           "Référence", subtitle)
         self.mission.add_survey(survey)
         self._refresh_surveys()
-        self.survey_status.setText(f"Relevé enregistré : {png_name}, {len(signals)} signal(aux), "
-                                   f"dont {survey.suspects} nouveau(x).")
+        status = (f"Relevé enregistré : {png_name}, {len(signals)} signal(aux), "
+                  f"dont {survey.suspects} nouveau(x).")
+        summary = self._history_for_zone(survey.zone)
+        if summary:
+            status += "\n" + summary
+        self.survey_status.setText(status)
         self.survey_finished.emit(survey)
         return survey
 
@@ -511,9 +573,14 @@ class MissionPanel(QtCore.QObject):
         Les gains changent aussi tous les niveaux.
         """
         ref, src = self.sweep.reference, self.sweep.source
-        if ref is None or src is None or src.plan is None:
+        if ref is None:
             return ""
         problems = []
+        corr = self._antenna_corr()
+        if corr is not None and corr.note and not corr.corrected.any():
+            problems.append(corr.note.rstrip("."))
+        if src is None or src.plan is None:
+            return ("Comparaison faussée : " + " ; ".join(problems) + ".") if problems else ""
         ref_bw, bw = float(ref.bin_width), float(src.plan.bin_width)
         if ref_bw > 0 and abs(ref_bw / bw - 1) > 0.1:
             problems.append(_fr(f"cases de {ref_bw / 1e3:.0f} kHz dans la référence, {bw / 1e3:.0f} kHz maintenant"))
@@ -532,7 +599,10 @@ class MissionPanel(QtCore.QObject):
     def _show_reference_warning(self) -> None:
         warning = self.reference_warning()
         base = self.ref_label.text().split("<br>")[0]
-        self.ref_label.setText(base + (f"<br><span style='color:#ef5350'>{_html(warning)}</span>" if warning else ""))
+        corr = self._antenna_corr()
+        info = f"<br><small>{_html(corr.note)}</small>" if corr is not None and corr.note and corr.corrected.any() else ""
+        self.ref_label.setText(base + info
+                               + (f"<br><span style='color:#ef5350'>{_html(warning)}</span>" if warning else ""))
 
     def _reference_for_zone(self, zone: str) -> None:
         """Avant un contrôle : comparer à l'empreinte de CETTE zone.
@@ -549,6 +619,7 @@ class MissionPanel(QtCore.QObject):
             self._load_reference_file(self.mission.path(ref.donnees), zone)
         elif self.sweep.reference is not None:
             self.sweep.set_reference(None)
+            self._reference_survey = None
             self._reference_zone = None
             self.ref_label.setText(f"Pas d'empreinte de référence pour « {zone} » : comparaison retirée. "
                                    "Faites d'abord une empreinte de référence de cette zone.")
@@ -563,9 +634,176 @@ class MissionPanel(QtCore.QObject):
             return False
         zone = zone if zone is not None else self.zone_box.currentText()
         self._reference_zone = zone.strip().lower() or None
+        self._reference_survey = self._survey_of_file(Path(path))
         self.ref_label.setText(f"Comparaison ({_html(zone)}) avec : {_html(path.name)}")
+        self._apply_antenna_correction()
         self._show_reference_warning()
         return True
+
+    # -- profils d'antenne -------------------------------------------------------------------
+    def _fill_antennas(self) -> None:
+        current = self.antenna_box.currentText()
+        names = list(ANTENNAS)
+        for p in self.antennas.profiles:
+            if p.name.strip().lower() not in (n.lower() for n in names):
+                names.insert(len(names) - 1, p.name)
+        self.antenna_box.blockSignals(True)
+        self.antenna_box.clear()
+        self.antenna_box.addItems(names)
+        if current:
+            self.antenna_box.setEditText(current)
+        self.antenna_box.blockSignals(False)
+
+    def show_antenna_profiles(self):
+        from .antenna_dialog import AntennaDialog
+
+        names = [self.antenna_box.itemText(i) for i in range(self.antenna_box.count())]
+        dlg = AntennaDialog(self.antennas, names, lambda: self.mission, self._parent_widget)
+        dlg.select(self.antenna_box.currentText())
+        dlg.profiles_changed.connect(self._on_profiles_changed)
+        dlg.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        dlg.show()
+        self._antenna_dialog = dlg
+        return dlg
+
+    def _on_profiles_changed(self) -> None:
+        self._fill_antennas()
+        self._apply_antenna_correction()
+        self._show_reference_warning()
+
+    def _survey_of_file(self, path: Path) -> Optional[Survey]:
+        """Relevé (de cette mission ou d'une autre) dont ``path`` est le CSV de crête."""
+        if path.parent.name != SURVEYS_DIR or not (path.parent.parent / STATE_NAME).is_file():
+            return None
+        folder = path.parent.parent
+        try:
+            same = self.mission is not None and folder.resolve() == self.mission.folder.resolve()
+            mission = self.mission if same else Mission.open(folder)
+        except (OSError, ValueError):
+            return None
+        return next((s for s in mission.surveys if s.donnees == path.name), None)
+
+    def _antenna_corr(self):
+        ref, s = self.sweep.reference_raw, self._reference_survey
+        if ref is None or s is None or self.sweep.reference_name != s.donnees:
+            return None
+        a_ref = s.reglages.get("antenne", "")
+        a_now = self._survey_start["antenna"] if self._survey_start else self.antenna_box.currentText().strip()
+        return antenna_correction(ref.freqs, a_ref, survey_profile(s) or self.antennas.get(a_ref),
+                                  a_now, self.antennas.get(a_now))
+
+    def _apply_antenna_correction(self) -> None:
+        corr = self._antenna_corr()
+        self.sweep.set_reference_offsets(corr.offsets_db if corr is not None else None)
+        if self.sweep.reference is not None:
+            self._show_reference_warning()
+
+    # -- contrôle précédent ------------------------------------------------------------------
+    def previous_folder(self) -> Optional[Path]:
+        return history.resolve_previous(self.mission) if self.mission is not None else None
+
+    def _refresh_previous(self) -> None:
+        folder = self.previous_folder()
+        if folder is None:
+            self.previous_label.setText("Pas de contrôle précédent trouvé pour ce client dans le même dossier "
+                                        "« Missions ». « Choisir… » pour l'indiquer à la main.")
+            return
+        info = next((m for m in history.scan_missions(folder.parent) if m.folder == folder), None)
+        label = info.label() if info is not None else folder.name
+        how = "choisi à la main" if self.mission.previous else "trouvé automatiquement"
+        self.previous_label.setText(f"Contrôle précédent ({how}) : {_html(label)}")
+
+    def _on_client_edited(self) -> None:
+        if self.mission is None:
+            return
+        text = self.client_edit.text().strip()
+        if text != self.mission.client:
+            self.mission.client = text
+            self.mission.save()
+            self._refresh_previous()
+
+    def set_previous(self, folder: Optional[str | Path]) -> None:
+        if folder is None:
+            self.mission.previous = None
+        else:
+            folder = Path(folder)
+            if folder.name == STATE_NAME:
+                folder = folder.parent
+            Mission.open(folder)  # vérifie que c'est bien une mission
+            if folder.resolve() == self.mission.folder.resolve():
+                raise ValueError("c'est la mission ouverte")
+            same_root = folder.parent.resolve() == self.mission.folder.parent.resolve()
+            self.mission.previous = folder.name if same_root else str(folder)
+        self.mission.save()
+        self._refresh_previous()
+
+    def _ask_previous(self) -> None:
+        if self.mission is None:
+            return
+        path, _ = QtWidgets.QFileDialog.getOpenFileName(self._parent_widget, "Contrôle précédent (mission.json)",
+                                                        str(self.mission.folder.parent), "Mission (mission.json)")
+        if not path:
+            return
+        try:
+            self.set_previous(path)
+        except ValueError as exc:
+            QtWidgets.QMessageBox.warning(self._parent_widget, "Contrôle précédent", str(exc))
+
+    def compare_previous(self, zones=None) -> Optional[history.HistoryReport]:
+        folder = self.previous_folder()
+        if folder is None:
+            return None
+        report = history.compare_missions(self.mission, folder, self.sweep.margin_db, self.antennas.get, zones)
+        if zones is None:
+            history.write_report(self.mission, report)
+            self.history_report = report
+        return report
+
+    def _history_for_zone(self, zone: str) -> str:
+        """Après un relevé : résumé de la comparaison de la pièce avec le contrôle précédent."""
+        if self.mission is None or self.previous_folder() is None:
+            return ""
+        try:
+            report = self.compare_previous([zone])
+        except (OSError, ValueError) as exc:
+            return f"Comparaison avec le contrôle précédent impossible : {exc}"
+        return report.zone_summary(zone) if report is not None else ""
+
+    def _on_history(self) -> None:
+        if self.mission is None:
+            return
+        try:
+            report = self.compare_previous()
+        except (OSError, ValueError) as exc:
+            QtWidgets.QMessageBox.warning(self._parent_widget, "Contrôle précédent", f"Comparaison impossible : {exc}")
+            return
+        if report is None:
+            QtWidgets.QMessageBox.information(self._parent_widget, "Contrôle précédent",
+                                              "Aucun contrôle précédent trouvé pour ce client. Vérifiez « Client / site » "
+                                              "ou indiquez le dossier avec « Choisir… ».")
+            return
+        from .history_dialog import HistoryDialog
+
+        dlg = HistoryDialog(report, self.mission.folder / history.REPORT_NAME, self._parent_widget)
+        dlg.setAttribute(QtCore.Qt.WA_DeleteOnClose)
+        dlg.show()
+        self._history_dialog = dlg
+
+    def _on_previous_reference(self) -> None:
+        folder = self.previous_folder()
+        zone = self.zone_box.currentText().strip()
+        if folder is None or not zone:
+            self.ref_label.setText("Pas de contrôle précédent, ou pas de zone choisie.")
+            return
+        try:
+            path = history.previous_reference(self.mission, folder, zone)
+        except (OSError, ValueError) as exc:
+            self.ref_label.setText(f"Contrôle précédent illisible : {_html(str(exc))}")
+            return
+        if path is None:
+            self.ref_label.setText(f"Pas de relevé de « {_html(zone)} » dans le contrôle précédent.")
+            return
+        self._load_reference_file(path, zone)
 
     def _on_zone_reference(self) -> None:
         if self.mission is None:
@@ -659,6 +897,11 @@ class MissionPanel(QtCore.QObject):
         self._refresh_devices()
         return text
 
+    def _current_zone_phone_free(self) -> bool:
+        m = self.mission
+        zone = self.zone_box.currentText().strip() if hasattr(self, "zone_box") else ""
+        return bool(m is not None and zone and m.phone_free_since(zone))
+
     def _inventory_text(self) -> str:
         inv = self.mission.inventory if self.mission is not None else None
         if inv is None or not inv.observations:
@@ -672,8 +915,17 @@ class MissionPanel(QtCore.QObject):
             _vendor, kind = d.vendor_and_kind
             private += "aléatoire" in kind or "privée" in kind
         parts = ", ".join(f"{v} {TECHNO_LABELS[k]}" for k, v in sorted(counts.items()))
-        return (f"Inventaire : {len(devices)} appareil(s) ({_html(parts)}), dont {private} à adresse privée "
+        text = (f"Inventaire : {len(devices)} appareil(s) ({_html(parts)}), dont {private} à adresse privée "
                 f"ou aléatoire probable, {len(inv.imports)} fichier(s) importé(s).")
+        pistes: dict[str, int] = {}
+        for d in devices:
+            p = d.piste
+            if p is not None:
+                pistes[p.kind] = pistes.get(p.kind, 0) + 1
+        if pistes:
+            text += (" <b>Pistes (indicatif) : " + ", ".join(f"{n} {k}(s)" for k, n in sorted(pistes.items())) +
+                     "</b>, voir la colonne « Piste » de l'inventaire complet.")
+        return text
 
     def _refresh_devices(self) -> None:
         self.dev_list.clear()

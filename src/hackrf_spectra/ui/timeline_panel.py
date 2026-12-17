@@ -11,6 +11,7 @@ seuls ceux qui apparaissent ensuite déclenchent l'alerte.
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -18,7 +19,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..inventory.model import DeviceWhitelistEntry
 from ..mission.model import slug
-from ..mission.timeline import (FLIPPER_RX_LOG, FLIPPER_SWEEP_LOG, LEGITIME, NOUVEAU, REFERENCE, SRC_HACKRF_LIVE,
+from ..mission.timeline import (ALARM_UPLINK, FLIPPER_RX_LOG, FLIPPER_SWEEP_LOG, LEGITIME, NOUVEAU, REFERENCE, SRC_HACKRF_LIVE,
                                 STATUS_LABELS, TIMELINE_CSV, Timeline, TimelineEvent, build_timeline, local_hms,
                                 same_rf, write_timeline_csv)
 
@@ -27,6 +28,7 @@ STATUS_COL = 1
 LABEL_COL = 3
 COLORS = {NOUVEAU: QtGui.QColor(239, 83, 80, 90), LEGITIME: QtGui.QColor(102, 187, 106, 60),
           REFERENCE: QtGui.QColor(120, 144, 156, 40)}
+ALARM_COLOR = QtGui.QColor(255, 152, 0, 110)
 POLL_MS = 2000
 MAX_ROWS = 2000
 
@@ -83,6 +85,13 @@ class TimelinePanel(QtCore.QObject):
         self.ref_label = QtWidgets.QLabel()
         self.ref_label.setWordWrap(True)
         lay.addWidget(self.ref_label)
+        self.phone_free = QtWidgets.QCheckBox("Pièce sans téléphone actif (sortis, éteints ou en mode avion)")
+        self.phone_free.setToolTip(
+            "Cochée, toute émission dans une voie montante (700, 800, 900, 1800, 2100, 2600 MHz : bandes où seuls "
+            "les téléphones et modules cellulaires émettent) déclenche une alerte, même si elle existait à la "
+            "référence. Un micro GSM ou un traceur qui se connecte au réseau émet dans ces bandes.\n"
+            "Un téléphone voisin peut aussi être capté : comparer le niveau dans et hors de la pièce, puis localiser.")
+        lay.addWidget(self.phone_free)
         self.only_new = QtWidgets.QCheckBox("Seulement les émetteurs nouveaux")
         self.include_rotating = QtWidgets.QCheckBox("Alerter aussi sur les adresses Wi-Fi / BLE changeantes")
         self.include_rotating.setToolTip(
@@ -113,6 +122,7 @@ class TimelinePanel(QtCore.QObject):
 
         self.ack_button.clicked.connect(self.acknowledge)
         self.zone_box.currentTextChanged.connect(lambda _t: self._show())
+        self.phone_free.toggled.connect(self._on_phone_free)
         self.only_new.toggled.connect(lambda _on: self._show())
         self.include_rotating.toggled.connect(lambda _on: self.poll(force=True))
         self.wl_button.clicked.connect(self._ask_whitelist)
@@ -155,7 +165,8 @@ class TimelinePanel(QtCore.QObject):
                                    for s in signals if s.hits >= 2))
         return (str(m.folder), tuple(zones), len(m.surveys), len(m.inventory.observations), len(m.whitelist),
                 tuple((e.mac, e.nom) for e in m.device_whitelist), tuple(e.freq_hz for e in m.whitelist),
-                m.window_s, self.mp.margin_spin.value(), tuple(logs), live_fp, self.include_rotating.isChecked())
+                m.window_s, self.mp.margin_spin.value(), tuple(logs), live_fp, self.include_rotating.isChecked(),
+                tuple(sorted(m.phone_free.items())))
 
     def poll(self, force: bool = False) -> None:
         m = self.mp.mission
@@ -214,15 +225,17 @@ class TimelinePanel(QtCore.QObject):
     def alert_text(events: list[TimelineEvent]) -> str:
         parts = [f"{e.zone} : {e.label} ({e.source}, {local_hms(e.t)})" for e in events[:3]]
         more = f" et {len(events) - 3} autre(s)" if len(events) > 3 else ""
-        return "Nouvel émetteur : " + " ; ".join(parts) + more
+        reasons = {e.alert_reason() for e in events}
+        head = reasons.pop() if len(reasons) == 1 else "Alertes"
+        return f"{head} : " + " ; ".join(parts) + more
 
     def _update_banner(self) -> None:
         if not self.pending:
             self.banner_row.setVisible(False)
             return
         lines = [f"{_html(e.zone)} · {local_hms(e.t)} · {_html(e.source)} · {_html(e.label)}"
-                 for e in self.pending[-5:]]
-        head = f"{len(self.pending)} nouvel(s) émetteur(s) apparu(s)"
+                 + (f" · {_html(e.alert_reason())}" if e.is_alarm else "") for e in self.pending[-5:]]
+        head = f"{len(self.pending)} alerte(s) : émetteur nouveau, téléphone ou traceur"
         self.banner.setText(f"{head}<br>" + "<br>".join(lines))
         self.banner_row.setVisible(True)
 
@@ -276,15 +289,29 @@ class TimelinePanel(QtCore.QObject):
                 f"Référence : {_html(tl.reference_name or '')}, période jusqu'à {local_hms(tl.reference_end)} "
                 f"(marge comprise). {c.get(NOUVEAU, 0)} ligne(s) nouvelle(s), {c.get(REFERENCE, 0)} présente(s) à "
                 f"la référence, {c.get(LEGITIME, 0)} légitime(s).")
+        zone = self.zone_box.currentText().strip()
+        since = self.mp.mission.phone_free_since(zone) if has and zone else None
+        self.phone_free.blockSignals(True)
+        self.phone_free.setChecked(bool(since))
+        self.phone_free.setEnabled(has and bool(zone))
+        self.phone_free.blockSignals(False)
+        if since and tl is not None and tl.phone_free_since is not None:
+            self.phone_free.setText("Pièce sans téléphone actif depuis " + local_hms(tl.phone_free_since) +
+                                    " (voies montantes surveillées)")
+        else:
+            self.phone_free.setText("Pièce sans téléphone actif (sortis, éteints ou en mode avion)")
         events = self.visible_events()
         selected = self.selected_event()
         self.table.setRowCount(len(events))
         for r, e in enumerate(events):
             when = local_hms(e.t) + (f"–{local_hms(e.last)[:5]}" if e.last and e.last - e.t >= 60 else "")
             status = STATUS_LABELS[e.status] + (" (1re fois)" if e.is_new else "")
+            if e.alarm:
+                status = ("ALERTE " if e.is_alarm else "") + ("téléphone" if e.alarm == ALARM_UPLINK
+                                                             else "traceur") + " · " + status
             values = (when, status, e.source, e.label, e.level_text(), e.kind, e.detail)
             tip = f"{e.label}\n{e.source} · {e.kind}\n{e.detail}"
-            color = COLORS.get(e.status)
+            color = ALARM_COLOR if e.alarm else COLORS.get(e.status)
             for c, v in enumerate(values):
                 item = QtWidgets.QTableWidgetItem(v)
                 if c == 0:
@@ -302,6 +329,19 @@ class TimelinePanel(QtCore.QObject):
                 if e.emitter == selected.emitter and e.t == selected.t:
                     self.table.selectRow(r)
                     break
+
+    def _on_phone_free(self, on: bool) -> None:
+        m = self.mp.mission
+        zone = self.zone_box.currentText().strip()
+        if m is None or not zone:
+            return
+        if bool(m.phone_free_since(zone)) == on:
+            return
+        m.set_phone_free(zone, on)
+        self.status.setText(f"{zone} : " + ("déclarée sans téléphone actif à " + local_hms(time.time()) +
+                                            ". Toute émission de téléphone ou de module cellulaire sera signalée."
+                                            if on else "surveillance des voies montantes arrêtée."))
+        self.poll(force=True)
 
     def selected_event(self) -> Optional[TimelineEvent]:
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
