@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 16, décembre 2026, pour HackRF Spectra v0.18.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 17, décembre 2026, pour HackRF Spectra v0.19.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -44,6 +44,7 @@ Trois règles à garder en tête :
 - [ ] Flipper Zero (Debug ON, Bluetooth OFF), WiFi Pineapple, Coconut, M5StickC, téléphone avec
       WiGLE, selon la mission (section 9). Câbles USB de données.
       Pineapple : câble USB-C, hub alimenté si besoin, mot de passe connu (section 9.1).
+- [ ] Antennes testées et profils à jour (section 13.4, une fois par antenne et après un choc).
 - [ ] Autorisation écrite du client présente au dossier.
 
 ---
@@ -1373,6 +1374,135 @@ Le titre de l'onglet donne l'avancement (%). « Écrire liste-controle.csv » po
 
 Détails : `docs/suivi-client.md`.
 
+### 13.4 Test d'antennes et étalonnage (au bureau, avant la première mission)
+
+But : savoir **quelles bandes chaque antenne reçoit vraiment** (y compris l'antenne non
+identifiée) et remplir les profils d'antenne en une seule séance. Réception seule : rien n'est
+émis. Le logiciel s'appuie sur les émetteurs présents partout (FM, DAB+, TNT, relais 4G/5G
+descendants, DECT, Wi-Fi 2,4 et 5 GHz).
+
+1. Près d'une fenêtre, HackRF posé à plat, câble USB qui ne bouge plus. Menu
+   « Matériel > Test d'antennes (bandes couvertes)… ».
+2. « Préparer le balayage 70–6000 MHz » (cases de 1 MHz, réception lancée). Gains fixes pour
+   toute la séance : LNA 32, VGA 20, **ampli coupé** conseillé (pas de saturation sur la FM).
+3. **Témoin** : retirez l'antenne (connecteur nu ou bouchon 50 Ω), « Antenne » = « Sans antenne
+   (témoin) », « Mesurer cette antenne » (30 s). Ne touchez à rien pendant la mesure.
+4. Vissez la première antenne, choisissez son nom, « Mesurer cette antenne ». Recommencez pour
+   chaque antenne, **au même endroit et dans la même position** (verticale).
+5. Lisez le tableau (une ligne par bande, une colonne par antenne) :
+   - **Bonne** (vert) : au moins 10 dB au-dessus du bruit et à moins de 6 dB de la meilleure ;
+   - **Moyenne** (jaune) : reçoit, mais nettement moins bien que la meilleure ;
+   - **Faible / Aucun apport** (rouge) : à peine mieux que sans antenne, ou très en dessous ;
+   - **Pas d'émetteur ambiant** (gris) : rien à mesurer ici, aucune conclusion.
+   La ligne de résumé donne, pour chaque antenne, la plage où elle reçoit bien.
+6. « Exporter (CSV + image) » : dossier `tests-antennes/` de la mission ouverte (sinon au choix).
+   Gardez-le : c'est la preuve de l'état du matériel à cette date.
+7. **Étalonnage** : « Référence pour les profils » = la télescopique, puis « Enregistrer dans les
+   profils d'antenne ». Chaque autre antenne reçoit son gain relatif dans chaque bande exploitable ;
+   les comparaisons de relevés faits avec des antennes différentes sont alors corrigées (13.2).
+
+Limites : ce n'est ni un ROS ni un gain absolu (précision de quelques dB, selon les émetteurs
+et les réflexions). Une bande grise (par exemple Wi-Fi 5 GHz haut sans box à proximité) reste
+inconnue : refaites le test ailleurs ou faites émettre un appareil à vous dans la bande libre
+(section 9.7, signal de test reçu au HackRF ou au Flipper). Refaites le test après un choc,
+un connecteur desserré ou un niveau anormalement bas en mission. Détails : `docs/test-antennes.md`.
+
+---
+
+## 14. Essais de détection avec des implants de test (Hak5, O.MG)
+
+But : vérifier, **chez vous ou au bureau, sur votre propre matériel**, que la chaîne de détection
+fonctionne (HackRF, Pineapple, M5StickC, alertes, localisation) et chronométrer le temps pour
+trouver l'objet. Peut aussi servir de démonstration au client, appareil branché sur un simple
+chargeur. Défensif uniquement : aucune charge utile, aucune capture de frappe ou d'écran, aucun
+branchement sur un poste ou un réseau du client.
+
+Avant tout essai :
+
+- [ ] Pièce d'essai à vous. Empreinte de référence (REF) faite **avant** de cacher l'appareil
+      (sans REF, pas d'alerte « nouvel émetteur »).
+- [ ] Pour les appareils qui se connectent à un réseau (câble O.MG en mode client, Key Croc,
+      Screen Crab) : un **point d'accès d'essai à vous** (partage de connexion du téléphone,
+      nommé par exemple `OSE-TEST`), jamais le Wi-Fi du client.
+- [ ] Un collègue cache l'objet ; vous ne savez pas où. Notez l'heure de début.
+- [ ] Ces objets sont des outils d'attaque. Selon l'ANSSI, détenir un appareil listé à l'annexe de
+      l'arrêté du 4 juillet 2012 demande une autorisation (art. 226-3 et R.226-3 du Code pénal).
+      La présence de ces modèles dans cette liste n'a pas été vérifiée : renseignez-vous avant de
+      les emporter en mission.
+
+Déroulé commun (à chaque essai) :
+
+1. Balayage 2400–2500 MHz (onglet Balayage) + panneau « Émetteurs intermittents » ouvert.
+2. Pineapple en direct (scan Recon) et/ou scanner M5StickC : nouvel appareil dans l'inventaire ?
+3. Chronologie par pièce : l'alerte « nouvel émetteur » est-elle levée ?
+4. Mode localisation (Ctrl+L) : source Pineapple (point d'accès) ou M5StickC (RSSI), sinon HackRF
+   en mode zoom sur le canal Wi-Fi ; approchez jusqu'à l'objet.
+5. Consignez dans les notes de la pièce : appareil, mode, vu / pas vu par chaque outil, temps pour
+   le trouver, distance de la dernière mesure. Retirez l'objet, refaites un balayage final.
+
+### 14.1 WiFi Pineapple (vous l'avez) : point d'accès caché ou à nom trompeur
+
+Radio : 2,4 GHz intégré (wlan1) ; 5 GHz avec un adaptateur USB compatible (doc Hak5).
+Le Pineapple joue l'implant, donc il faut **un second outil** pour le chercher (M5StickC, HackRF,
+téléphone WiGLE).
+
+1. Dans l'interface du Pineapple, ouvrez un point d'accès d'essai au nom trompeur (par exemple un
+   nom qui imite la box du client) ; si votre version le permet, refaites l'essai avec le nom caché.
+2. Cachez le Pineapple sur batterie. Attendu : balises Wi-Fi visibles en continu au HackRF sur son
+   canal ; nouvel appareil au M5StickC ; nom caché = réseau sans nom, mais même adresse et même
+   niveau.
+3. Leçon pour le client : le nom d'un réseau ne prouve rien, seules l'adresse (BSSID) et la
+   localisation comptent.
+
+### 14.2 Câble O.MG Elite + programmateur O.MG USB A+C (vous les avez)
+
+Radio : Wi-Fi 802.11b/g/n **2,4 GHz** ; mode point d'accès (par défaut, réseau « O.MG ») ou mode
+client d'un réseau existant ; l'Elite annonce une portée Wi-Fi étendue et une consommation
+réduite (doc O.MG). Le programmateur sert à mettre à jour le micrologiciel (outil officiel
+WebFlasher, o.mg.lol) et à récupérer un câble.
+
+1. Au bureau : mettez le câble à jour avec le programmateur (WebFlasher officiel). Ne chargez
+   **aucune** charge utile. Renommez le réseau d'essai si vous voulez un nom plausible.
+2. **Essai A, point d'accès** : câble branché sur un chargeur USB secteur (pas un ordinateur).
+   Attendu : nouveau point d'accès au Pineapple et au M5StickC, balises au HackRF sur 2,4 GHz,
+   alerte « nouvel émetteur ». Localisez-le (source Pineapple ou M5StickC). Débranché, le câble
+   n'émet plus rien : la radio ne voit qu'un câble **alimenté**.
+3. **Essai B, mode client** : câble connecté au point d'accès d'essai `OSE-TEST`. Il ne diffuse plus
+   de nom : il n'apparaît que comme **client** associé à `OSE-TEST` (Pineapple) et comme salves
+   dans « Émetteurs intermittents ». C'est le cas réaliste et le plus difficile : un client inconnu
+   sur le réseau du client se traite comme un signal rouge.
+4. Montrez au client le câble à côté d'un câble ordinaire : rien ne les distingue à l'œil. La
+   fouille physique et le remplacement des câbles USB laissés dans les salles restent nécessaires.
+
+### 14.3 Key Croc (si acquis)
+
+Radio : module Wi-Fi 2,4 GHz, **client** d'un réseau dont le nom et le mot de passe sont écrits
+dans `config.txt` (`WIFI_SSID`, `WIFI_PASS`) ; sans ces lignes, il ne se connecte à rien (doc Hak5).
+Placé entre un clavier et un PC.
+
+1. Réglez `WIFI_SSID` = `OSE-TEST`. Branchez-le entre un clavier et un PC **à vous**, sans
+   charge utile.
+2. Attendu : client associé à `OSE-TEST` (Pineapple), salves au HackRF sur le canal du point
+   d'accès d'essai, alerte si son adresse n'était pas dans la référence.
+3. Sans réseau configuré, il n'émet pas : seule l'inspection visuelle de chaque clavier
+   (boîtier entre le câble et le PC) le trouve.
+
+### 14.4 Screen Crab (si acquis)
+
+Radio : Wi-Fi 802.11b/g/n, 2,412–2,4835 GHz ; il rejoint le réseau indiqué dans `config.txt`
+(`WIFI_SSID`, `WIFI_PASS`) pour joindre son serveur (doc Hak5). Placé entre une source HDMI et un
+écran (salle de réunion).
+
+1. Réglez `WIFI_SSID` = `OSE-TEST`, sans serveur de collecte configuré. Branchez-le entre un PC
+   à vous et un écran.
+2. Attendu et consignes : comme le Key Croc. Contrôle physique : derrière chaque écran et
+   vidéoprojecteur, tout boîtier intercalé sur le câble HDMI.
+
+Ce que ces essais montrent : les implants Wi-Fi sont repérables **tant qu'ils émettent**. En mode
+client, leur trace est faible (salves sur un canal déjà occupé). Les implants qui stockent sans
+émettre (Rubber Ducky, Bash Bunny, Shark Jack, LAN Turtle, Packet Squirrel) ne se trouvent qu'à
+la fouille physique.
+
 ---
 
 ## Sources
@@ -1393,6 +1523,16 @@ Détails : `docs/suivi-client.md`.
 - Arcep, décision n° 2021-1589 modifiant la décision n° 2014-1263 (dispositifs à courte
   portée : bandes libres, puissances, coefficient d'utilisation sur une heure) :
   https://www.arcep.fr/uploads/tx_gsavis/21-1589.pdf
+- Bandes descendantes 3GPP utilisées en France (B28, B20, B8, B3, B1, B7, n78), TNT 470–694 MHz,
+  DAB+ bande III : bandes ambiantes du test d'antennes (13.4) ; voir aussi les sources Arcep ci-dessus.
+- O.MG, mise en route du câble (Wi-Fi 802.11b/g/n 2,4 GHz, réseau par défaut « O.MG ») :
+  https://o.mg.lol/setup/OMGCable/ ; wiki du micrologiciel (mode point d'accès / client) :
+  https://github.com/O-MG/O.MG-Firmware/wiki ; comparatif Basic / Elite : https://shop.hak5.org/pages/omg-tier-compare
+- Hak5, Key Croc « Getting the Key Croc online » (Wi-Fi 2,4 GHz, `WIFI_SSID` / `WIFI_PASS`) et
+  Screen Crab « Specifications » (802.11b/g/n, 2,412–2,4835 GHz) : https://docs.hak5.org
+- ANSSI, « La protection du secret des correspondances et de la vie privée » (art. 226-3,
+  arrêté du 4 juillet 2012) :
+  https://cyber.gouv.fr/reglementation/reglementation-identite-confiance-numerique/protection-secret-des-correspondances-et-de-la-vie-privee/
 - Great Scott Gadgets, documentation HackRF One (puissance d'émission maximale typique,
   ampli RF ~11 dB, gain IF d'émission 0–47 dB) : https://hackrf.readthedocs.io
 - ANFR, Tableau national de répartition des bandes de fréquences (TNRBF).

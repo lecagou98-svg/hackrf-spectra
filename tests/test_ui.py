@@ -274,3 +274,25 @@ def test_sweep_view_navigation(sweep_window):
     p.y_high.setValue(-30)
     assert p.view.spectrum_plot.viewRange()[1] == pytest.approx([-90, -30])
     assert not p.view.spectrum_plot.vb.state["mouseEnabled"][1]
+
+
+def test_antenna_test_window_is_fed_by_sweep(sweep_window):
+    w = sweep_window
+    texts = [a.text() for a in w.hardware_menu.actions()]
+    assert "Test d'antennes (bandes couvertes)…" in texts
+    win = w.open_antenna_test()
+    assert win is w.open_antenna_test()
+    assert w.start()
+    win.start_measure("Télescopique 40 MHz–6 GHz", duration_s=0.01)
+    import time
+    t0 = time.monotonic()
+    while win.measuring and time.monotonic() - t0 < 5:
+        time.sleep(0.02)
+        w.refresh()
+        win._on_tick()
+    assert [m.antenna for m in win.measures] == ["Télescopique 40 MHz–6 GHz"]
+    assert win.measures[0].gains == vars(w.sweep_gains())
+    w.stop()
+    msg = w._prepare_antenna_sweep()
+    assert w.sweep.plan().ranges_mhz[0][0] == 70 and "70–6000" in msg
+    w.stop()
