@@ -49,6 +49,10 @@ WAKE_AHEAD_S = 90
 HOLD_AHEAD_S = 180
 # En dessous de ce délai, mettre le PC en veille ne vaut pas la peine.
 MIN_SLEEP_S = 10 * 60
+# Mode discret : délai entre « Démarrer » et le verrouillage du PC (le temps de rabattre
+# le capot ou de sortir), puis entre le verrouillage et l'extinction de l'écran.
+DISCREET_LOCK_DELAY_S = 15
+DISCREET_SCREEN_DELAY_S = 3
 
 
 def plan_windows(key: str) -> list[PlanWindow]:
@@ -79,6 +83,9 @@ class SurveillanceConfig:
     interval_s: float = 4 * 3600.0    # cadence des contrôles suivants
     end_ts: Optional[float] = None    # fin de la surveillance (contrôles répétés)
     power: str = POWER_AWAKE
+    # Mode discret : session verrouillée et écran éteint peu après le départ, capot
+    # rabattable sans mise en veille, écran du PortaPack et LED USB/RX du HackRF éteints.
+    discreet: bool = False
 
     def check(self) -> str:
         if not self.zone.strip():

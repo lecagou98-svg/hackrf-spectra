@@ -337,3 +337,156 @@ def test_reception_cut_during_scan_keeps_partial_survey(win, monkeypatch):
     assert any("interrompu" in line for line in ctrl.history)
     row = (w.mission.mission.folder / "surveillance.csv").read_text(encoding="utf-8-sig").splitlines()[2]
     assert w.mission.mission.surveys[0].name in row and "interrompu" in row
+
+
+# -- mode discret ------------------------------------------------------------------------------
+
+def test_discretion_helpers():
+    from hackrf_spectra.hw import discretion
+
+    g = discretion.guid_from_str(discretion.LID_ACTION)
+    assert (g.Data1, g.Data2, g.Data3) == (0x5CA83367, 0x6E45, 0x459F)
+    assert bytes(g.Data4) == bytes.fromhex("a27b476b1d01c936")
+    g = discretion.guid_from_str("{" + discretion.SUB_BUTTONS + "}")
+    assert g.Data1 == 0x4F971E89 and bytes(g.Data4) == bytes.fromhex("a8de9e59040e7347")
+    with pytest.raises(ValueError):
+        discretion.guid_from_str("pas-un-guid")
+    if not discretion.available():
+        assert "Windows" in discretion.lock_session()
+        assert "Windows" in discretion.screen_off()
+        lid = discretion.LidSetting()
+        assert "Windows" in lid.keep_running_when_closed()
+        assert lid.restore() == "" and lid.saved is None
+
+
+class FakeDev:
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def set_sample_rate(self, sps):
+        pass
+
+    def set_lna_gain(self, db):
+        pass
+
+    def set_vga_gain(self, db):
+        pass
+
+    def set_amp(self, on):
+        pass
+
+    def set_ui_enable(self, on):
+        self.calls.append(("ui", on))
+        if self.fail:
+            from hackrf_spectra.hw.hackrf import HackRFError
+            raise HackRFError("firmware trop ancien")
+
+    def start_sweep(self, *args):
+        self.calls.append(("sweep",))
+
+    def set_leds(self, state):
+        self.calls.append(("leds", state))
+
+
+def test_sweep_source_turns_hackrf_lights_off_after_start(monkeypatch):
+    from hackrf_spectra.hw import sweep_source as ss
+
+    class Plan:
+        ranges_mhz = [(2400, 2420)]
+
+    dev = FakeDev()
+    src = ss.HackRFSweepSource.__new__(ss.HackRFSweepSource)
+    ss.SweepSource.__init__(src)
+    src._dev, src.plan = dev, Plan()
+    src._start_device()
+    assert dev.calls == [("sweep",)]  # par défaut, on ne touche à rien
+    dev.calls.clear()
+    src.lights = False
+    src._start_device()
+    # Écran éteint avant le flux ; LED forcées APRÈS (le firmware allume RX au démarrage).
+    assert dev.calls == [("ui", False), ("sweep",), ("leds", 0)]
+    dev.calls.clear()
+    src.lights = True
+    src._start_device()
+    assert dev.calls == [("ui", True), ("sweep",), ("leds", ss.LEDS_ON_RX)]
+    # Firmware ancien : le balayage part quand même, l'erreur est gardée.
+    bad = FakeDev(fail=True)
+    src._dev, src.lights = bad, False
+    src._start_device()
+    assert ("sweep",) in bad.calls and "ancien" in src.lights_error
+
+
+class FakeDiscretion:
+    def __init__(self):
+        self.calls = []
+
+    def lock_session(self):
+        self.calls.append("lock")
+        return ""
+
+    def screen_off(self):
+        self.calls.append("screen")
+        return ""
+
+
+class FakeLid:
+    def __init__(self):
+        self.saved = None
+        self.calls = []
+
+    def keep_running_when_closed(self):
+        self.saved = (1, 1)
+        self.calls.append("nothing")
+        return ""
+
+    def restore(self):
+        self.calls.append("restore")
+        self.saved = None
+        return ""
+
+
+def test_discreet_mode_locks_pc_and_darkens_hackrf(win, monkeypatch):
+    w, app = win
+    from hackrf_spectra.mission import surveillance as surv
+    from hackrf_spectra.ui.surveillance_dialog import SurveillanceController
+
+    wins = surv.plan_windows("T6")[17:18]
+    monkeypatch.setattr(surv.SurveillanceConfig, "windows", lambda self: wins)
+    clock = Clock()
+    disc, lid = FakeDiscretion(), FakeLid()
+    ctrl = SurveillanceController(w, clock=clock, power_api=FakePower(), wake_timer=FakeWake(),
+                                  discretion_api=disc, lid_setting=lid)
+    cfg = SurveillanceConfig(zone="Bureau", dwell_s=60, first_delay_s=H, discreet=True)
+    assert ctrl.start(cfg) == ""
+    assert lid.calls == ["nothing"] and w.discreet_hackrf
+    assert w.sweep_source.lights is False  # la référence part avec les voyants éteints
+    assert disc.calls == []
+    clock.t += surv.DISCREET_LOCK_DELAY_S
+    ctrl.tick()
+    assert disc.calls == ["lock"]
+    clock.t += surv.DISCREET_SCREEN_DELAY_S
+    ctrl.tick()
+    assert disc.calls == ["lock", "screen"]
+    assert ctrl.state == "balayage"
+    _run_scan(w, app, ctrl, clock, 60)
+    assert ctrl.state == "attente"
+    ctrl.stop()
+    assert lid.calls == ["nothing", "restore"] and not w.discreet_hackrf
+    assert any("capot" in line for line in ctrl.history)
+    # Balayage normal suivant : écran du PortaPack et LED rallumés une fois.
+    assert w.start_unattended() == ""
+    assert w.sweep_source.lights is True
+    w.stop_unattended()
+    assert w.start_unattended() == ""
+    assert w.sweep_source.lights is None
+    w.stop_unattended()
+
+
+def test_dialog_discreet_option(win):
+    w, app = win
+    dlg = w.show_surveillance()
+    dlg.zone_box.setEditText("Bureau")
+    assert not dlg.config().discreet
+    dlg.discreet_check.setChecked(True)
+    assert dlg.config().discreet
+    dlg.close()

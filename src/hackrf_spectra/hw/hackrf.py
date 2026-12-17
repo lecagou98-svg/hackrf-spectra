@@ -202,6 +202,9 @@ def _declare(lib: ctypes.CDLL) -> None:
         "hackrf_start_tx": (ctypes.c_int, [dev, SampleBlockCallback, ctypes.c_void_p]),
         "hackrf_stop_tx": (ctypes.c_int, [dev]),
         "hackrf_set_txvga_gain": (ctypes.c_int, [dev, ctypes.c_uint32]),
+        # Mode discret (libhackrf 2023.01.1 et plus pour les LED, API USB 0x0104 pour l'écran).
+        "hackrf_set_leds": (ctypes.c_int, [dev, ctypes.c_uint8]),
+        "hackrf_set_ui_enable": (ctypes.c_int, [dev, ctypes.c_uint8]),
     }
     for name, (restype, argtypes) in sig.items():
         fn = getattr(lib, name, None)
@@ -400,6 +403,25 @@ class HackRF:
             self._lib.hackrf_stop_rx(self._dev)
             self._callback_ref = None
         self._on_samples = None
+
+    def set_leds(self, state: int) -> None:
+        """Force les LED commandables (bit 0 USB, bit 1 RX, bit 2 TX sur la HackRF One).
+
+        Les LED 3V3, 1V8 et RF sont des témoins d'alimentation câblés : aucun logiciel ne
+        les éteint. Le firmware rallume RX au démarrage de chaque réception et USB à
+        chaque ouverture : appeler cette fonction APRÈS ``start_sweep``/``start_rx``."""
+        if not hasattr(self._lib, "hackrf_set_leds"):
+            raise HackRFError("cette version de libhackrf ne sait pas éteindre les LED (2023.01.1 ou plus)")
+        self._check(self._lib.hackrf_set_leds(self._dev, state & 0xFF), "réglage des LED")
+
+    def set_ui_enable(self, on: bool) -> None:
+        """Allume ou éteint l'écran du PortaPack en mode HackRF (rétroéclairage compris).
+
+        L'état reste en mémoire du firmware jusqu'à la réinitialisation du HackRF
+        (débranchement, RESET, sortie du mode HackRF)."""
+        if not hasattr(self._lib, "hackrf_set_ui_enable"):
+            raise HackRFError("cette version de libhackrf ne sait pas éteindre l'écran du PortaPack")
+        self._check(self._lib.hackrf_set_ui_enable(self._dev, 1 if on else 0), "écran du PortaPack")
 
     def is_streaming(self) -> bool:
         return self._lib.hackrf_is_streaming(self._dev) == HACKRF_TRUE

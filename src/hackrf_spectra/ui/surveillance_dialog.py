@@ -24,8 +24,8 @@ from typing import Callable, Optional
 
 from PySide6 import QtCore, QtWidgets
 
-from ..hw import power
-from ..mission.surveillance import (DWELL_CHOICES_S, HOLD_AHEAD_S, MIN_SLEEP_S, PLAN_ALL, PLAN_LABELS, POWER_AWAKE,
+from ..hw import discretion, power
+from ..mission.surveillance import (DISCREET_LOCK_DELAY_S, DISCREET_SCREEN_DELAY_S, DWELL_CHOICES_S, HOLD_AHEAD_S, MIN_SLEEP_S, PLAN_ALL, PLAN_LABELS, POWER_AWAKE,
                                     POWER_SLEEP, WAKE_AHEAD_S, Schedule, SurveillanceConfig, append_journal,
                                     format_duration, format_when, window_bin_hz)
 
@@ -43,12 +43,18 @@ class SurveillanceController(QtCore.QObject):
     log_added = QtCore.Signal(str)
 
     def __init__(self, main, clock: Callable[[], float] = time.time,
-                 power_api=power, wake_timer: Optional[power.WakeTimer] = None):
+                 power_api=power, wake_timer: Optional[power.WakeTimer] = None, discretion_api=discretion,
+                 lid_setting=None):
         super().__init__(main)
         self.main = main
         self.clock = clock
         self.power = power_api
         self.wake = wake_timer or power.WakeTimer()
+        self.discretion = discretion_api
+        self.lid = lid_setting or discretion_api.LidSetting()
+        self._lock_at: Optional[float] = None
+        self._screen_off_at: Optional[float] = None
+        self._lights_logged = ""
         self.config: Optional[SurveillanceConfig] = None
         self.schedule: Optional[Schedule] = None
         self.state = IDLE
@@ -131,6 +137,8 @@ class SurveillanceController(QtCore.QObject):
                   f"{format_duration(cfg.dwell_s)} (≈ {format_duration(cfg.scan_seconds())} par balayage).")
         self._journal(self.clock(), None, "Début de surveillance", note=self._describe(cfg))
         self._hold(True)
+        if cfg.discreet:
+            self._enter_discreet()
         self.timer.start()
         if cfg.new_reference:
             self._begin_scan("REFERENCE")
@@ -151,6 +159,8 @@ class SurveillanceController(QtCore.QObject):
         self.wake.cancel()
         self._sleep_at = None
         self._hold(False)
+        if self.config is not None and self.config.discreet:
+            self._leave_discreet()
         self.state = IDLE
         self.next_ts = None
         self._log(f"Surveillance {reason}.")
@@ -164,7 +174,47 @@ class SurveillanceController(QtCore.QObject):
         if cfg.repeat:
             text += f" ; puis toutes les {format_duration(cfg.interval_s)} jusqu'au {format_when(cfg.end_ts)}"
         text += " ; PC en veille entre deux balayages" if cfg.power == POWER_SLEEP else " ; PC allumé"
+        if cfg.discreet:
+            text += " ; mode discret"
         return text
+
+    # -- mode discret ---------------------------------------------------------------------
+    def _enter_discreet(self) -> None:
+        self.main.discreet_hackrf = True
+        error = self.lid.keep_running_when_closed()
+        if error:
+            self._log(f"Mode discret : capot non réglé ({error}). Ne rabattez pas le capot.")
+        else:
+            saved = self.lid.saved
+            before = discretion.LID_LABELS.get(saved[0], str(saved[0])) if saved else "?"
+            self._log(f"Mode discret : capot rabattable sans mise en veille (avant : « {before} », "
+                      "remis à la fin).")
+        self._lock_at = self.clock() + DISCREET_LOCK_DELAY_S
+        self._screen_off_at = None
+        self._lights_logged = ""
+        self._log(f"Mode discret : verrouillage du PC et écran éteint dans {DISCREET_LOCK_DELAY_S} s.")
+
+    def _leave_discreet(self) -> None:
+        self.main.discreet_hackrf = False
+        self._lock_at = self._screen_off_at = None
+        error = self.lid.restore()
+        self._log("Mode discret terminé : réglage du capot remis." if not error
+                  else f"Mode discret terminé, mais réglage du capot NON remis : {error}.")
+
+    def _discreet_tick(self, now: float) -> None:
+        if self._lock_at is not None and now >= self._lock_at:
+            self._lock_at = None
+            error = self.discretion.lock_session()
+            if error:
+                self._log(f"Mode discret : {error}.")
+            else:
+                self._log("PC verrouillé (mot de passe ou code PIN Windows pour revoir l'écran).")
+            self._screen_off_at = now + DISCREET_SCREEN_DELAY_S
+        if self._screen_off_at is not None and now >= self._screen_off_at:
+            self._screen_off_at = None
+            error = self.discretion.screen_off()
+            if error:
+                self._log(f"Mode discret : {error} (Windows éteint l'écran verrouillé après 1 min environ).")
 
     def _hold(self, on: bool) -> None:
         if on == self._held:
@@ -221,6 +271,9 @@ class SurveillanceController(QtCore.QObject):
         self._scan_start = self.clock()
         self._window_end = self._scan_start + cfg.dwell_s
         self._log(f"{TYPE_LABELS[kind]} démarré.")
+        if cfg.discreet and main.hackrf_lights_error and main.hackrf_lights_error != self._lights_logged:
+            self._lights_logged = main.hackrf_lights_error
+            self._log(f"Mode discret : {main.hackrf_lights_error}.")
         self.changed.emit()
 
     def _next_window(self) -> bool:
@@ -290,6 +343,7 @@ class SurveillanceController(QtCore.QObject):
 
     def tick(self) -> None:
         now = self.clock()
+        self._discreet_tick(now)
         if self.state == SCANNING:
             if not self.main.mission.recording:  # réception coupée (HackRF débranché…)
                 self._log("Réception interrompue pendant le balayage.")
@@ -423,6 +477,24 @@ class SurveillanceDialog(QtWidgets.QDialog):
         pw.addWidget(self.test_wake_button)
         form.addRow("Énergie", pw)
 
+        self.discreet_check = QtWidgets.QCheckBox("Mode discret")
+        self.discreet_check.setToolTip(
+            f"{DISCREET_LOCK_DELAY_S} s après « Démarrer » : PC verrouillé (mot de passe ou code PIN Windows "
+            "pour revoir l'écran) et écran éteint. Le capot peut être rabattu sans que le PC se mette en "
+            "veille (réglage remis à la fin). Écran du PortaPack et LED USB/RX du HackRF éteints.")
+        self.discreet_note = QtWidgets.QLabel(
+            f"{DISCREET_LOCK_DELAY_S} s après le départ : PC verrouillé et écran éteint ; capot rabattable "
+            "sans mise en veille ; écran du PortaPack et LED USB/RX du HackRF éteints. Il faut un mot de "
+            "passe ou un code PIN sur le compte Windows. Les voyants d'alimentation et de charge (PC, LED "
+            "3V3/1V8/RF du HackRF) ne s'éteignent pas par logiciel : masquez-les avec un adhésif opaque. "
+            "Débranchez le Flipper, le M5StickC et le Pineapple (inutiles à la surveillance).")
+        self.discreet_note.setWordWrap(True)
+        self.discreet_note.setStyleSheet("color: gray;")
+        dl = QtWidgets.QVBoxLayout()
+        dl.addWidget(self.discreet_check)
+        dl.addWidget(self.discreet_note)
+        form.addRow("Discrétion", dl)
+
         self.summary = QtWidgets.QLabel()
         self.summary.setWordWrap(True)
         lay.addWidget(self.summary)
@@ -450,6 +522,7 @@ class SurveillanceDialog(QtWidgets.QDialog):
         self.end_edit.dateTimeChanged.connect(self._update_summary)
         self.ref_new.toggled.connect(self._update_summary)
         self.power_sleep.toggled.connect(self._update_summary)
+        self.discreet_check.toggled.connect(self._update_summary)
         self.start_button.clicked.connect(self._on_start)
         self.stop_button.clicked.connect(lambda: self.controller.stop())
         self.test_wake_button.clicked.connect(self._on_test_wake)
@@ -475,7 +548,8 @@ class SurveillanceDialog(QtWidgets.QDialog):
             first_delay_s=float(self.delay_h.value() * 3600 + self.delay_m.value() * 60),
             repeat=self.repeat_check.isChecked(), interval_s=self.interval_spin.value() * 3600,
             end_ts=self.end_edit.dateTime().toSecsSinceEpoch() if self.repeat_check.isChecked() else None,
-            power=POWER_SLEEP if self.power_sleep.isChecked() else POWER_AWAKE)
+            power=POWER_SLEEP if self.power_sleep.isChecked() else POWER_AWAKE,
+            discreet=self.discreet_check.isChecked())
 
     def _update_summary(self) -> None:
         cfg = self.config()
@@ -493,6 +567,8 @@ class SurveillanceDialog(QtWidgets.QDialog):
             text += f"<br><span style='color:#ef5350'>{problem}</span>"
         if cfg.power == POWER_SLEEP and not power.available():
             text += "<br>Veille programmée : Windows seulement. Ici, le PC restera allumé."
+        if cfg.discreet and not discretion.available():
+            text += "<br>Mode discret : seuls les voyants du HackRF s'éteignent ici (PC : Windows seulement)."
         self.summary.setText(text)
 
     def _load(self) -> None:
@@ -513,6 +589,7 @@ class SurveillanceDialog(QtWidgets.QDialog):
         self.interval_spin.setValue(float(s.value("surveillance/interval_s", 4 * 3600)) / 3600)
         (self.power_sleep if s.value("surveillance/power", POWER_AWAKE) == POWER_SLEEP
          else self.power_awake).setChecked(True)
+        self.discreet_check.setChecked(str(s.value("surveillance/discreet", "false")).lower() == "true")
 
     def _save(self, cfg: SurveillanceConfig) -> None:
         s = self._settings
@@ -524,6 +601,7 @@ class SurveillanceDialog(QtWidgets.QDialog):
         s.setValue("surveillance/repeat", "true" if cfg.repeat else "false")
         s.setValue("surveillance/interval_s", cfg.interval_s)
         s.setValue("surveillance/power", cfg.power)
+        s.setValue("surveillance/discreet", "true" if cfg.discreet else "false")
 
     # -- actions ----------------------------------------------------------------------------
     def _refresh(self) -> None:
@@ -533,7 +611,7 @@ class SurveillanceDialog(QtWidgets.QDialog):
         self.test_wake_button.setEnabled(not active)
         for w in (self.zone_box, self.antenna_box, self.plan_box, self.dwell_box, self.ref_new, self.ref_old,
                   self.delay_h, self.delay_m, self.repeat_check, self.interval_spin, self.end_edit,
-                  self.power_awake, self.power_sleep):
+                  self.power_awake, self.power_sleep, self.discreet_check):
             w.setEnabled(not active)
         if not active:
             self._update_summary()

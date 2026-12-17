@@ -18,11 +18,12 @@ import numpy as np
 from ..dsp.sweep import (BYTES_PER_BLOCK, NOMINAL_STEP_SECONDS, SAMPLES_PER_BLOCK, SEGMENT_HZ,
                          SWEEP_OFFSET_HZ, SWEEP_SAMPLE_RATE, TUNE_STEP_MHZ, SweepAssembler, SweepFrame,
                          SweepPlan, analysis_frames, make_block)
-from .hackrf import DeviceInfo, HackRF
+from .hackrf import DeviceInfo, HackRF, HackRFError
 from .source import SimulatedEmitter, default_emitters
 
 BLOCKS_PER_TRANSFER = 16
 QUEUE_TRANSFERS = 64  # ~16 Mo au plus en attente
+LEDS_ON_RX = 0b011  # LED USB + RX allumées (état normal pendant une réception)
 
 
 @dataclass
@@ -47,6 +48,10 @@ class SweepSource:
         self.dropped_transfers = 0
         self.on_segments: Optional[Callable[[float, int, np.ndarray, np.ndarray], None]] = None
         self.error: Optional[str] = None
+        # Voyants du HackRF : None = ne rien changer, False = tout éteindre (mode discret),
+        # True = rallumer l'écran du PortaPack et la LED USB après un mode discret.
+        self.lights: Optional[bool] = None
+        self.lights_error = ""
 
     # -- à fournir par les sous-classes ---------------------------------------
     def _start_device(self) -> None: ...
@@ -153,8 +158,20 @@ class HackRFSweepSource(SweepSource):
         # décalage 7,5 MHz, un bloc de 16 384 octets par accord, mode INTERLEAVED.
         self._dev.set_sample_rate(SWEEP_SAMPLE_RATE)
         self.apply_gains(self.gains)
+        if self.lights is not None:
+            self._set_lights(lambda: self._dev.set_ui_enable(self.lights))
         self._dev.start_sweep(self.plan.ranges_mhz, BYTES_PER_BLOCK, TUNE_STEP_MHZ * 1_000_000,
                               SWEEP_OFFSET_HZ, self._push)
+        if self.lights is not None:
+            # Le firmware vient d'allumer la LED RX : on la force après le démarrage.
+            self._set_lights(lambda: self._dev.set_leds(LEDS_ON_RX if self.lights else 0))
+
+    def _set_lights(self, action: Callable[[], None]) -> None:
+        """Un échec (firmware ou libhackrf trop ancien) ne doit pas empêcher le balayage."""
+        try:
+            action()
+        except (HackRFError, OSError) as exc:
+            self.lights_error = str(exc)
 
     def _stop_device(self) -> None:
         self._dev.stop_rx()
