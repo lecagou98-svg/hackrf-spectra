@@ -165,8 +165,10 @@ sa première ligne.
 
 ## 9. Pour aller plus loin
 
-- La construction est faite par GitHub (workflow « Distribution ») ; une nouvelle Release
-  est créée en poussant une étiquette `vX.Y.Z` sur le dépôt.
+- La construction est faite par GitHub (workflow « Distribution »). Pour publier une
+  version : page du dépôt > « Releases » > « Draft a new release » > « Choose a tag » :
+  tapez `vX.Y.Z` (la version du logiciel), « Create new tag », cible `main`, puis
+  « Publish release ». Les fichiers s'y ajoutent seuls au bout d'environ 15 minutes.
 - Licences : HackRF Spectra GPL-3.0-or-later, libhackrf GPL-2.0-or-later
   (github.com/greatscottgadgets/hackrf), Zadig GPL-3.0 (github.com/pbatard/libwdi).
 - Le logiciel reçoit ; il n'émet que la porteuse de réveil du menu Stimulation, dans les
