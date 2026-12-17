@@ -1,4 +1,5 @@
-"""Balise de test Wi-Fi / Bluetooth sur M5StickC Plus (firmware ``firmware/m5stick-balise``).
+"""Balise de test Wi-Fi / Bluetooth sur M5StickC Plus (firmware ``firmware/m5stick-balise``)
+ou sur carte ESP32 D1 Mini (firmware ``firmware/esp32-balise``, même protocole).
 
 Le boîtier n'émet rien tant que le logiciel ne le lui demande pas. Le logiciel lui écrit
 seulement trois commandes : ``BALISE WIFI|BLE|TOUT <minutes>``, ``STOP`` et ``INFO``.
@@ -100,7 +101,7 @@ class BeaconController:
             try:
                 chunk = self.port.read(4096)
             except Exception as exc:  # noqa: BLE001
-                self.error = f"M5StickC déconnecté ({exc})"
+                self.error = f"Balise déconnectée ({exc})"
                 if self.active:
                     self.off = {"type": "balise", "etat": "off", "raison": "déconnexion"}
                     self.stopped_at = self.clock()
@@ -129,7 +130,8 @@ class BeaconController:
             self.hello = msg
         elif msg.get("format"):
             self.error = ("Ce boîtier n'a pas le firmware de balise (firmware « " + str(msg.get("format")) +
-                          " ») : téléversez firmware/m5stick-balise.")
+                          " ») : téléversez firmware/m5stick-balise (M5StickC) ou "
+                          "firmware/esp32-balise (ESP32 D1 Mini).")
         elif msg.get("type") == "balise" and msg.get("etat") == "on":
             self.on, self.off = msg, None
             self.started_at = self.clock()
@@ -142,6 +144,11 @@ class BeaconController:
             self.remaining_s = int(msg.get("reste_s", 0))
         elif msg.get("type") == "erreur":
             self.error = str(msg.get("message", "erreur"))
+
+    def device_label(self) -> str:
+        """Nom de l'appareil pour ``stimulations.csv`` (« Balise M5StickC » ou « Balise ESP32 »)."""
+        materiel = str((self.hello or {}).get("materiel", ""))
+        return "Balise ESP32" if "ESP32" in materiel.upper() else "Balise M5StickC"
 
     def describe(self) -> str:
         """Détail pour ``stimulations.csv`` : nom, mode, adresses, puissance."""

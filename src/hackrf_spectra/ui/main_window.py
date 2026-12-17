@@ -495,7 +495,7 @@ class MainWindow(QtWidgets.QMainWindow):
                    ("Signal de test d'antenne (bandes libres)…", TAB_TEST),
                    (None, None),
                    ("Porteuse de réveil Flipper Zero (868–870 MHz)…", TAB_FLIPPER),
-                   ("Balise de test M5StickC (Wi-Fi / Bluetooth)…", TAB_BEACON))
+                   ("Balise de test M5StickC / ESP32 (Wi-Fi / Bluetooth)…", TAB_BEACON))
         for text, tab in entries:
             if text is None:
                 self.stimulation_menu.addSeparator()
@@ -568,8 +568,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self, "À propos de HackRF Spectra",
             f"HackRF Spectra {__version__}, {edition.label()}\n"
             "Analyseur de spectre pour HackRF One. Il reçoit ; il n'émet que depuis le menu\n"
-            "Stimulation (porteuses HackRF ou Flipper, balise M5StickC), dans les bandes\n"
-            "libres, à faible puissance, avec journal.\n"
+            "Stimulation (porteuses HackRF ou Flipper, balise M5StickC / ESP32), dans les\n"
+            "bandes libres, à faible puissance, avec journal.\n"
             "Licence GPL-3.0-or-later."
             + ("\n\nFiche de déroulé OSE : " + (str(path) if path else "introuvable")
                if edition.with_intelliris() else ""))
