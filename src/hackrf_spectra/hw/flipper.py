@@ -14,10 +14,12 @@ source du firmware officiel et de Momentum, ``applications/main/subghz/subghz_cl
 
 Le « balayage » enchaîne ``subghz rx_carrier`` sur une liste de fréquences.
 
-Toutes s'arrêtent par Ctrl+C (caractère ETX). Le logiciel **n'envoie aucune autre
+Toutes s'arrêtent par Ctrl+C (caractère ETX). Ce module **n'envoie aucune autre
 commande** : tout autre texte est refusé avant d'atteindre le port série, ce qui exclut
 toute émission, écriture ou émulation (``tx``, ``tx_carrier``, ``rfid write``,
-``rfid emulate``, ``nfc field``…). La ligne de commande de Momentum mntm-009 n'a pas de
+``rfid emulate``, ``nfc field``…). La seule émission du Flipper possible dans le logiciel
+est la porteuse de réveil du menu Stimulation (``hw/flipper_wake.py`` : ``subghz
+tx_carrier`` seul, bandes 868–870 MHz, durée et temps par heure bornés). La ligne de commande de Momentum mntm-009 n'a pas de
 commande de lecture NFC (seulement ``nfc field``) : la lecture NFC n'est pas proposée.
 
 Bandes du circuit CC1101 du Flipper : 300–348, 387–464 et 779–928 MHz.
