@@ -54,6 +54,7 @@ class MissionPanel(QtCore.QObject):
                  settings: Optional[QtCore.QSettings] = None, antenna_store: Optional[AntennaStore] = None):
         super().__init__(parent)
         self.sweep = sweep
+        sweep.phone_free = self._current_zone_phone_free
         self.antennas = antenna_store if antenna_store is not None else AntennaStore(antenna_store_path(settings))
         # Relevé d'où vient la référence affichée (pour son antenne), s'il est connu.
         self._reference_survey: Optional[Survey] = None
@@ -896,6 +897,11 @@ class MissionPanel(QtCore.QObject):
         self._refresh_devices()
         return text
 
+    def _current_zone_phone_free(self) -> bool:
+        m = self.mission
+        zone = self.zone_box.currentText().strip() if hasattr(self, "zone_box") else ""
+        return bool(m is not None and zone and m.phone_free_since(zone))
+
     def _inventory_text(self) -> str:
         inv = self.mission.inventory if self.mission is not None else None
         if inv is None or not inv.observations:
@@ -909,8 +915,17 @@ class MissionPanel(QtCore.QObject):
             _vendor, kind = d.vendor_and_kind
             private += "aléatoire" in kind or "privée" in kind
         parts = ", ".join(f"{v} {TECHNO_LABELS[k]}" for k, v in sorted(counts.items()))
-        return (f"Inventaire : {len(devices)} appareil(s) ({_html(parts)}), dont {private} à adresse privée "
+        text = (f"Inventaire : {len(devices)} appareil(s) ({_html(parts)}), dont {private} à adresse privée "
                 f"ou aléatoire probable, {len(inv.imports)} fichier(s) importé(s).")
+        pistes: dict[str, int] = {}
+        for d in devices:
+            p = d.piste
+            if p is not None:
+                pistes[p.kind] = pistes.get(p.kind, 0) + 1
+        if pistes:
+            text += (" <b>Pistes (indicatif) : " + ", ".join(f"{n} {k}(s)" for k, n in sorted(pistes.items())) +
+                     "</b>, voir la colonne « Piste » de l'inventaire complet.")
+        return text
 
     def _refresh_devices(self) -> None:
         self.dev_list.clear()

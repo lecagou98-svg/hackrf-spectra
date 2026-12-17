@@ -108,7 +108,11 @@ def test_complement_plan_covers_the_mobile_uplinks_missing_from_t6():
     # Les voies montantes 900 et 1800 MHz sont déjà dans le plan T6.
     for lo, hi in ((880, 915), (1710, 1785)):
         assert covered(lo, hi, t6_windows())
-    assert [p.key for p in SCAN_PLANS] == ["T6", "4G5G"]
+    assert [p.key for p in SCAN_PLANS] == ["T6", "4G5G", "MONTANT"]
+    up = SCAN_PLANS[2].windows
+    assert len(up) == 17
+    for lo, hi in ((703, 733), (832, 862), (876, 915), (1710, 1785), (1920, 1980), (2500, 2570)):
+        assert covered(lo, hi, up), (lo, hi)
 
 
 def test_presets_are_valid_plans():

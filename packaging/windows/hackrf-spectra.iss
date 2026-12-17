@@ -1,6 +1,6 @@
 ; Installateur Windows de HackRF Spectra (Inno Setup 6).
 ; Compilé par .github/workflows/distribution.yml après packaging/construire.py :
-;   ISCC /DEdition=complete /DVersion=0.16.0 /DDist=<racine>\dist packaging\windows\hackrf-spectra.iss
+;   ISCC /DEdition=complete /DVersion=0.17.0 /DDist=<racine>\dist packaging\windows\hackrf-spectra.iss
 ; Les deux éditions s'installent côte à côte (identifiants et dossiers différents).
 
 #ifndef Edition

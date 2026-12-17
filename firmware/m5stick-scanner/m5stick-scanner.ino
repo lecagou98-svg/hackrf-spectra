@@ -9,9 +9,10 @@
  *     réponse (« scan request »). Aucune connexion, aucune annonce émise.
  *
  * Sortie : une ligne JSON par appareil sur le port USB (115200 bauds), lue par hackrf-spectra :
- *   {"format":"hackrf-spectra-scanner","version":1,"materiel":"M5StickC Plus"}   (au démarrage)
+ *   {"format":"hackrf-spectra-scanner","version":2,"materiel":"M5StickC Plus"}   (au démarrage)
  *   {"type":"wifi","mac":"24:0A:C4:12:34:56","ssid":"cam-4821","rssi":-41,"ch":6}
- *   {"type":"ble","mac":"C4:12:34:56:78:9A","addr":"random","name":"Tile","rssi":-62,"mfg":76}
+ *   {"type":"ble","mac":"C4:12:34:56:78:9A","addr":"random","name":"Tile","rssi":-62,"mfg":76,
+ *    "adv":"02011A0BFF4C0012..."}       (annonce brute en hexadécimal, depuis la version 2)
  *   {"type":"cycle","n":12}                                                        (fin de cycle)
  * L'heure est ajoutée par le PC à la réception.
  *
@@ -38,7 +39,7 @@ static const uint32_t WIFI_MS_PER_CHANNEL = 250;
 static const uint32_t BLE_SCAN_SECONDS = 4;
 static const uint32_t HELLO_EVERY_CYCLES = 10;   // ré-annonce périodique (logiciel lancé après le boîtier)
 static const char HELLO[] =
-    "{\"format\":\"hackrf-spectra-scanner\",\"version\":1,\"materiel\":\"M5StickC Plus\"}";
+    "{\"format\":\"hackrf-spectra-scanner\",\"version\":2,\"materiel\":\"M5StickC Plus\"}";
 
 // Ligne lisible pour le moniteur série, vidée tout de suite (visible même si un plantage suit).
 static void diag(const char *msg) {
@@ -100,6 +101,18 @@ class PassiveCallbacks : public BLEAdvertisedDeviceCallbacks {
         Serial.print(",\"mfg\":");
         Serial.print(company);
       }
+    }
+    // Annonce brute (31 octets au plus en scan passif) : le PC y reconnaît les traceurs
+    // (AirTag, SmartTag, Tile, réseau Localiser de Google) sans que le boîtier n'émette rien.
+    uint8_t *payload = dev.getPayload();
+    size_t len = dev.getPayloadLength();
+    if (payload != nullptr && len > 0) {
+      if (len > 62) len = 62;
+      Serial.print(",\"adv\":\"");
+      for (size_t k = 0; k < len; ++k) {
+        Serial.printf("%02X", payload[k]);
+      }
+      Serial.print('"');
     }
     Serial.println("}");
   }

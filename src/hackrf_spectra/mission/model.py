@@ -154,6 +154,8 @@ class Mission:
         self.device_whitelist: list[DeviceWhitelistEntry] = []
         self.surveys: list[Survey] = []
         self.window_s = DEFAULT_WINDOW_S
+        # Pièces déclarées sans téléphone actif : zone → date ISO de la déclaration.
+        self.phone_free: dict[str, str] = {}
         self._inventory: Optional[Inventory] = None
         self._presence_cache: dict = {}
         # Client ou site contrôlé : sert à retrouver le contrôle précédent (voir ``history.py``).
@@ -200,6 +202,7 @@ class Mission:
         m.whitelist = [WhitelistEntry.from_json(d) for d in data.get("listeBlanche", [])]
         m.device_whitelist = [DeviceWhitelistEntry.from_json(d) for d in data.get("listeBlancheAppareils", [])]
         m.window_s = float(data.get("fenetreAppareilsS", DEFAULT_WINDOW_S))
+        m.phone_free = {str(k): str(v) for k, v in (data.get("piecesSansTelephone") or {}).items()}
         known = set(Survey.__dataclass_fields__)
         m.surveys = [Survey(**{k: v for k, v in s.items() if k in known}) for s in data.get("releves", [])]
         if isinstance(data.get("client"), str) and data["client"].strip():
@@ -215,11 +218,28 @@ class Mission:
                 "listeBlanche": [e.to_json() for e in self.whitelist],
                 "listeBlancheAppareils": [e.to_json() for e in self.device_whitelist],
                 "fenetreAppareilsS": self.window_s,
+                "piecesSansTelephone": self.phone_free,
                 "client": self.client, "controlePrecedent": self.previous, "listeControle": self.checklist,
                 "releves": [asdict(s) for s in self.surveys]}
         tmp = self.folder / (STATE_NAME + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         os.replace(tmp, self.folder / STATE_NAME)
+
+    # -- pièces sans téléphone actif (surveillance des voies montantes) ----------------------
+    def phone_free_since(self, zone: str) -> Optional[str]:
+        z = zone.strip().lower()
+        return next((v for k, v in self.phone_free.items() if k.strip().lower() == z), None)
+
+    def set_phone_free(self, zone: str, on: bool, when: Optional[str] = None) -> None:
+        """Déclare (ou non) ``zone`` sans téléphone actif à partir de maintenant (ou ``when``)."""
+        zone = zone.strip()
+        if not zone:
+            raise ValueError("indiquez la pièce")
+        z = zone.lower()
+        self.phone_free = {k: v for k, v in self.phone_free.items() if k.strip().lower() != z}
+        if on:
+            self.phone_free[zone] = when or iso_now()
+        self.save()
 
     # -- appareils Wi-Fi / Bluetooth --------------------------------------------------------
     @property

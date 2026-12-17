@@ -208,7 +208,8 @@ def test_signal_comment_is_bounded():
                for k in range(40)]
     text = Inventory.signal_comment(2437e6, devices)
     assert len(text) <= 500 and text.startswith("Présents (±2 min)") and "autre(s)" in text
-    assert "[même canal] Wi-Fi AP 24:0A:C4:00:00:00, Espressif Inc., « reseau-0 », -40 dBm" in text
+    assert ("[même canal] Wi-Fi AP 24:0A:C4:00:00:00, Espressif Inc. (piste : module connecté), « reseau-0 », "
+            "-40 dBm") in text
     assert Inventory.signal_comment(2437e6, []) == ""
 
 

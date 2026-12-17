@@ -11,6 +11,8 @@ Une détection = un appareil vu dans une zone :
 
 Le statut vaut LEGITIME pour un appareil de la liste blanche, INCONNU sinon : une
 détection n'est pas un dispositif suspect en soi (voisins, appareils des occupants).
+Seule exception : un traceur Bluetooth qui s'annonce SÉPARÉ de son propriétaire
+(AirTag, réseau Localiser de Google, protocole DULT) est SUSPECT, sauf liste blanche.
 Le balayage de niveaux du Flipper et les badges RFID ne sont pas des détections
 d'émetteurs et ne sont pas exportés.
 """
@@ -24,6 +26,7 @@ from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
 from ..inventory.model import DeviceWhitelistEntry, Inventory
+from ..inventory.pistes import is_separated_tracker
 from ..inventory.readers import BLE
 from .intelliris import ISO_RE, MAX_ZONE_CHARS
 
@@ -69,6 +72,9 @@ def device_detections(inventory: Inventory, whitelist: Sequence[DeviceWhitelistE
             freqs = part.freqs_mhz
             rssi = part.best_rssi
             comment = [f"adresse {kind}"] if kind else []
+            piste = part.piste
+            if piste is not None:
+                comment.insert(0, f"piste indicative, {piste.text()}")
             if wl is not None:
                 comment.insert(0, f"liste blanche : {wl.label}" if wl.label else "liste blanche")
             if len(freqs) > 1:
@@ -85,7 +91,7 @@ def device_detections(inventory: Inventory, whitelist: Sequence[DeviceWhitelistE
                 "premierVu": _iso(part.first),
                 "dernierVu": _iso(part.last),
                 "observations": max(1, part.count),
-                "statut": "LEGITIME" if wl is not None else "INCONNU",
+                "statut": "LEGITIME" if wl is not None else ("SUSPECT" if is_separated_tracker(piste) else "INCONNU"),
                 "commentaire": _cut(" ; ".join(comment), 500) or None,
             }))
     return out

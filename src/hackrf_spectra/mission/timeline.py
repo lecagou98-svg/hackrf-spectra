@@ -26,6 +26,14 @@ Chaque outil a sa façon de dire « absent de la référence » :
 Une alerte est levée à la **première** apparition d'un émetteur nouveau. Les adresses
 Wi-Fi / BLE qui changent régulièrement (téléphones) peuvent être exclues des alertes :
 elles restent dans la chronologie avec le statut « nouveau ».
+
+Deux alertes ne dépendent pas de la référence (sauf liste blanche) :
+
+- **voie montante** : émission dans une bande où seuls les téléphones et modules
+  cellulaires émettent, dans une pièce déclarée sans téléphone actif, après la déclaration
+  (``dsp/uplink.py``) ;
+- **traceur séparé** : traceur Bluetooth qui s'annonce séparé de son propriétaire
+  (AirTag, réseau Localiser de Google, protocole DULT ; ``inventory/pistes.py``).
 """
 
 from __future__ import annotations
@@ -36,7 +44,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
+from ..dsp.uplink import uplink_band, uplink_text
 from ..inventory.model import TECHNO_SHORT, Device
+from ..inventory.pistes import is_separated_tracker
 from ..inventory.readers import WIFI_CLIENT
 from .compare import DEFAULT_MARGIN_DB, LEGITIME as SIG_LEGITIME, SUSPECT as SIG_SUSPECT
 
@@ -55,6 +65,11 @@ SRC_FLIPPER_SWEEP = "Flipper (balayage)"
 FLIPPER_RX_LOG = "flipper-subghz.csv"
 FLIPPER_SWEEP_LOG = "flipper-balayage.csv"
 TIMELINE_CSV = "chronologie_{zone}.csv"
+
+ALARM_UPLINK = "montant"
+ALARM_TRACKER = "traceur"
+ALARM_LABELS = {ALARM_UPLINK: "Émission de téléphone dans une pièce sans téléphone actif",
+                ALARM_TRACKER: "Traceur Bluetooth séparé de son propriétaire"}
 
 # Deux observations du même émetteur séparées de plus de 15 min font deux lignes.
 SIGHTING_GAP_S = 900.0
@@ -82,13 +97,26 @@ class TimelineEvent:
     freq_hz: Optional[float] = None
     mac: Optional[str] = None
     name: Optional[str] = None     # protocole Flipper (liste blanche par nom)
+    alarm: str = ""                # ALARM_UPLINK ou ALARM_TRACKER : alerte hors référence
+    alarm_first: bool = False      # première ligne de cet émetteur portant cette alerte
 
     @property
     def is_new(self) -> bool:
         return self.status == NOUVEAU and self.first
 
+    @property
+    def is_alarm(self) -> bool:
+        return bool(self.alarm) and self.alarm_first
+
     def alert_key(self) -> tuple[str, str]:
+        if self.is_alarm and not self.is_new:
+            return (self.zone.lower(), f"{self.alarm}:{self.emitter}")
         return (self.zone.lower(), self.emitter)
+
+    def alert_reason(self) -> str:
+        if self.is_alarm:
+            return ALARM_LABELS[self.alarm]
+        return "Nouvel émetteur"
 
     def level_text(self) -> str:
         if self.level is None:
@@ -102,9 +130,10 @@ class Timeline:
     events: list[TimelineEvent] = field(default_factory=list)
     reference_name: Optional[str] = None
     reference_end: Optional[float] = None   # fin de la période de référence (Unix), marge comprise
+    phone_free_since: Optional[float] = None  # pièce déclarée sans téléphone actif depuis (Unix)
 
     def alerts(self, include_rotating: bool = False) -> list[TimelineEvent]:
-        return [e for e in self.events if e.is_new and (include_rotating or not e.rotating)]
+        return [e for e in self.events if e.is_alarm or (e.is_new and (include_rotating or not e.rotating))]
 
     def counts(self) -> dict[str, int]:
         out: dict[str, int] = {}
@@ -196,7 +225,8 @@ def build_timeline(mission, zone: str, margin_db: float = DEFAULT_MARGIN_DB,
     ``live_status(freq, niveau, largeur) -> (statut, commentaire)`` pour les classer."""
     zone = zone.strip()
     ref_name, cutoff = zone_reference(mission, zone)
-    tl = Timeline(zone, reference_name=ref_name, reference_end=cutoff)
+    since = phone_free_since(mission, zone)
+    tl = Timeline(zone, reference_name=ref_name, reference_end=cutoff, phone_free_since=since)
     events: list[TimelineEvent] = []
     events += _hackrf_events(mission, zone, cutoff)
     if live_status is not None:
@@ -206,8 +236,42 @@ def build_timeline(mission, zone: str, margin_db: float = DEFAULT_MARGIN_DB,
     events += _flipper_sweep_events(mission, zone, cutoff, margin_db)
     events.sort(key=lambda e: (e.t, e.source, e.label))
     _mark_first(events)
+    _mark_uplink(events, since)
+    _mark_alarm_first(events)
     tl.events = events
     return tl
+
+
+def phone_free_since(mission, zone: str) -> Optional[float]:
+    """Heure (Unix) depuis laquelle la pièce est déclarée sans téléphone actif, ou None."""
+    declared = getattr(mission, "phone_free", {}) or {}
+    for z, when in declared.items():
+        if z.strip().lower() == zone.strip().lower():
+            return iso_to_epoch(when)
+    return None
+
+
+def _mark_uplink(events: list[TimelineEvent], since: Optional[float]) -> None:
+    """Alerte « voie montante » : émission de terminal mobile après la déclaration « sans téléphone »."""
+    if since is None:
+        return
+    for e in events:
+        if e.freq_hz is None or e.status == LEGITIME or e.kind not in ("Signal RF", "Sub-GHz niveau"):
+            continue
+        band = uplink_band(e.freq_hz)
+        if band is None or (e.last if e.last is not None else e.t) < since:
+            continue
+        e.alarm = ALARM_UPLINK
+        e.detail = (uplink_text(band) + " alors que la pièce est déclarée sans téléphone actif"
+                    + (f" ; {e.detail}" if e.detail else ""))[:500]
+
+
+def _mark_alarm_first(events: list[TimelineEvent]) -> None:
+    seen: set[tuple[str, str]] = set()
+    for e in events:
+        if e.alarm and (e.alarm, e.emitter) not in seen:
+            seen.add((e.alarm, e.emitter))
+            e.alarm_first = True
 
 
 def rf_key(status: str, freq_hz: float) -> str:
@@ -324,13 +388,17 @@ def _device_events(mission, zone: str, cutoff: Optional[float]) -> list[Timeline
                 status, why = NOUVEAU, "absent de la période de référence"
             if rotating:
                 why += " ; adresse qui change régulièrement (téléphone probable)"
+            piste = part.piste
+            alarm = ALARM_TRACKER if listed is None and is_separated_tracker(piste) else ""
+            if alarm:
+                why = f"{piste.detail} ; {why}"
             if part.freqs_mhz:
                 why += " ; " + ", ".join(f"{m} MHz" for m in part.freqs_mhz[:3])
             out.append(TimelineEvent(
                 t=times[a], last=times[b - 1], zone=obs[a].zone, source=", ".join(part.sources) or "Inventaire",
                 kind=kind, emitter=f"dev:{d.mac}:{d.techno[:4]}", label=d.summary(), status=status,
                 level=part.best_rssi, unit="dBm" if part.best_rssi is not None else "", detail=why,
-                rotating=rotating, mac=d.mac,
+                rotating=rotating, mac=d.mac, alarm=alarm,
                 freq_hz=part.freqs_mhz[0] * 1e6 if part.freqs_mhz else None))
     return out
 
