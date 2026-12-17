@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 15, décembre 2026, pour HackRF Spectra v0.17.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 16, décembre 2026, pour HackRF Spectra v0.18.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -1231,7 +1231,7 @@ HackRF est piloté (Flipper, M5StickC et Pineapple ne font pas de balayage progr
 4. **Station d'énergie, hub et PC déjà allumés** pendant la référence, exactement comme
    pendant les contrôles (leur Wi-Fi/Bluetooth éventuel est ainsi dans la référence).
 5. Réglages Windows : capot sur « Ne rien faire » (sinon le portable fermé se met en veille
-   quoi qu'il arrive) ; Paramètres > Windows Update > « Suspendre les mises à jour » (un
+   quoi qu'il arrive ; fait tout seul en mode discret, 12.6) ; Paramètres > Windows Update > « Suspendre les mises à jour » (un
    redémarrage arrêterait la surveillance) ; son coupé ; luminosité au minimum.
 6. **Essai de portée** (conseillé) : surveillance courte, toutes les bandes, 10 s par
    fenêtre, contrôle après 0 h 05 ; pendant tout le contrôle, restez en appel avec votre
@@ -1256,6 +1256,7 @@ ouverte ; la barre d'état du logiciel rappelle l'heure du prochain balayage.
 | Puis répéter toutes les | 0,5 à 72 h, si la case est cochée | Doit être plus long qu'un balayage complet ; cadence fixe à partir du premier contrôle |
 | Jusqu'au | Date et heure | Dernier contrôle possible. Le résumé sous les options donne le nombre de contrôles prévus |
 | Énergie | **PC allumé en continu (écran éteint)** ; PC en veille entre deux balayages, réveil programmé | Veille seulement après un test de réveil réussi (12.1). En veille, le PC se réveille 90 s avant le balayage ; sans veille prévue de plus de 10 min, il reste allumé |
+| Discrétion | Mode discret (case) | PC verrouillé et écran éteint 15 s après le départ, capot rabattable, écran du PortaPack et LED USB/RX éteints : voir 12.6 |
 
 Boutons : **Démarrer la surveillance** ; **Arrêter** (le balayage en cours est enregistré) ;
 **Tester le réveil**. La zone de texte du bas donne le journal de la séance.
@@ -1302,6 +1303,28 @@ Ce que fait le logiciel, sans aucune fenêtre d'erreur :
   l'antenne et le HackRF. Référence et contrôles toujours avec la même configuration.
 
 Détails et sources : `docs/surveillance-automatique.md`.
+
+### 12.6 Mode discret (rien de visible dans la pièce)
+
+Case **Mode discret** de la fenêtre. Avant : mot de passe ou code PIN sur le compte Windows
+(sans eux le verrouillage ne protège rien), « Ne pas déranger » activé, son coupé,
+rétroéclairage du clavier coupé (touche Fn).
+
+1. Cochez **Mode discret**, puis **Démarrer la surveillance**.
+2. Le logiciel met tout de suite le capot sur « Ne rien faire » (ancien réglage noté, remis
+   à l'arrêt). Vous avez **15 s** pour vérifier « Référence en cours » et rabattre le capot.
+3. À 15 s : **session verrouillée**, puis **écran éteint**. La surveillance continue.
+4. À chaque balayage : **écran du PortaPack et LED USB/RX du HackRF éteints**.
+5. Au retour : ouvrez le capot, mot de passe ou PIN, **Arrêter**.
+
+Restent allumés, car câblés sur l'alimentation (aucun logiciel ne les coupe) : voyants
+d'alimentation et de charge du PC, **LED 3V3, 1V8 et RF du HackRF**. Masquez-les avec un
+**adhésif opaque** noir, ou posez le H4M face cachée (jamais dans une boîte métallique).
+**Débranchez** Flipper (voyant de charge), M5StickC et Pineapple : ils ne servent pas à la
+surveillance. Capot fermé, le PC chauffe plus : à plat, aérations dégagées. En option
+« veille », refaites le test de réveil capot fermé.
+
+Détails, limites et sources : `docs/mode-discret.md`.
 
 ---
 

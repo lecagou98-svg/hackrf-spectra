@@ -24,6 +24,9 @@ Réception seule : rien n'est émis.
    - **Contrôle après** : délai entre la fin de la référence et le premier contrôle ;
    - **Puis répéter toutes les … h, jusqu'au …** : pour laisser le matériel plusieurs jours ;
    - **Énergie** : voir plus bas.
+   - **Mode discret** : PC verrouillé (mot de passe ou PIN pour revoir l'écran) et écran
+     éteint 15 s après le départ, capot rabattable sans mise en veille, écran du PortaPack et
+     LED USB/RX du HackRF éteints. Détails et limites : `docs/mode-discret.md`.
 4. **Démarrer la surveillance**, puis quittez la pièce. La barre d'état et la fenêtre
    indiquent l'heure du prochain balayage.
 

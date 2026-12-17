@@ -75,6 +75,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._fps_t0 = time.monotonic()
         self.fps = 0.0
         self.last_start_error = ""
+        # Mode discret de la surveillance : écran du PortaPack et LED USB/RX éteints.
+        self.discreet_hackrf = False
+        self._hackrf_dark = False   # éteints par nous : à rallumer au prochain balayage normal
+        self.hackrf_lights_error = ""
 
         self._audio_factory = audio_factory or AudioOutput
         self.audio: Optional[AudioOutput] = None
@@ -763,6 +767,10 @@ class MainWindow(QtWidgets.QMainWindow):
                 plan = self.sweep.plan()  # ValueError si la plage est invalide
                 src = self.sweep_source = self._sweep_source_factory(kind)
                 src.gains = self.sweep_gains()
+                if self.discreet_hackrf:
+                    src.lights = False
+                elif self._hackrf_dark:
+                    src.lights = True
                 src.configure(plan)
             else:
                 src = self.source = self._source_factory(kind)
@@ -783,6 +791,7 @@ class MainWindow(QtWidgets.QMainWindow):
             return False
         if self.sweep_mode:
             self.sweep.attach(self.sweep_source)
+            self._note_lights(self.sweep_source)
         elif self.listen.enabled:
             self._start_listener()
         self.device = None
@@ -800,6 +809,16 @@ class MainWindow(QtWidgets.QMainWindow):
         self._frames, self._fps_t0 = 0, time.monotonic()
         self.timer.start()
         return True
+
+    def _note_lights(self, src: SweepSource) -> None:
+        lights = getattr(src, "lights", None)
+        self.hackrf_lights_error = getattr(src, "lights_error", "")
+        if lights is None:
+            return
+        self._hackrf_dark = not lights
+        if self.hackrf_lights_error:
+            self.hackrf_lights_error = ("voyants du HackRF non " + ("éteints" if not lights else "rallumés")
+                                        + f" : {self.hackrf_lights_error}")
 
     def start_unattended(self) -> str:
         """Surveillance automatique : balayage démarré sans dialogue ; renvoie l'erreur ou ""."""
