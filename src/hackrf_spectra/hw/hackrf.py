@@ -4,8 +4,8 @@ Aucune compilation n'est nécessaire : on charge la bibliothèque partagée inst
 sur le système (``libhackrf.so.0`` sous Linux, ``hackrf.dll`` sous Windows) et on
 déclare les signatures des fonctions utilisées, d'après ``hackrf.h``.
 
-Le logiciel reçoit. La seule émission possible est la porteuse de réveil
-(``hw/wake_carrier.py``) : ampli RF coupé, gain d'émission plafonné, fréquences
+Le logiciel reçoit. Les seules émissions possibles passent par ``hw/wake_carrier.py``
+(porteuse de réveil, balayage de porteuses, signal de test) : ampli RF coupé, gain d'émission plafonné, fréquences
 limitées aux bandes libres, durée courte. ``start_tx`` n'est appelé que par ce module.
 """
 
@@ -373,17 +373,19 @@ class HackRF:
                     "démarrage du balayage")
 
     def start_tx(self, payload: bytes) -> None:
-        """Émet en boucle ``payload`` (octets IQ int8 entrelacés). Réservé à la porteuse de réveil."""
+        """Émet en boucle ``payload`` (octets IQ int8 entrelacés). Réservé aux émissions de ``wake_carrier``."""
         if not payload or len(payload) % 2:
             raise ValueError("bloc IQ d'émission vide ou de longueur impaire")
         pattern = np.frombuffer(payload, dtype=np.uint8)
+        pos = [0]  # la lecture reprend où le bloc précédent s'est arrêté (motifs longs : porteuse hachée)
 
         def _cb(transfer_ptr):
             t = transfer_ptr.contents
             n = t.buffer_length
             buf = np.ctypeslib.as_array(t.buffer, shape=(n,))
-            reps = -(-n // pattern.size)
-            buf[:] = np.tile(pattern, reps)[:n]
+            idx = (pos[0] + np.arange(n)) % pattern.size
+            buf[:] = pattern[idx]
+            pos[0] = (pos[0] + n) % pattern.size
             t.valid_length = n
             return 0
 

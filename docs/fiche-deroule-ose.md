@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 12, décembre 2026, pour HackRF Spectra v0.14.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 13, décembre 2026, pour HackRF Spectra v0.15.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -137,9 +137,11 @@ Un appareil caché peut dormir pendant le contrôle. Avant ou pendant un second 
 - **son** (micros à déclenchement par la voix, VOX) : menu « Stimulation » >
   « Stimulation acoustique (micros VOX) », « Brouhaha de parole », par salves 10 s / 20 s,
   2 min, volume d'une conversation, PC au centre de la pièce. Le balayage continue pendant
-  le son. À défaut : parlez, mettez de la musique ;
+  le son. À défaut : parlez, mettez de la musique. Pour trouver le seuil d'un VOX :
+  « Séquence sonore programmable… », modèle « Seuil VOX : volume croissant » ;
 - **porteuse radio** (objets qui se réveillent en captant une émission sur leur fréquence) :
-  menu « Stimulation » > « Porteuse de réveil HackRF (bandes libres) », section 9.7.
+  menu « Stimulation » > « Porteuse de réveil HackRF » (une fréquence) ou « Balayage de
+  porteuses » (plusieurs fréquences enchaînées), section 9.7.
   Seulement avec l'accord écrit du client, alarme du client hors service ;
 - allumez et éteignez la lumière, bougez dans la pièce (déclenchement par mouvement) ;
 - pour un véhicule : roulez quelques minutes, ouvrez et fermez les portes, démarrez le moteur ;
@@ -983,7 +985,7 @@ signal suffisent.
   dans le dossier de la mission (par exemple un sous-dossier `captures`) et notez la pièce et
   l'heure : c'est la trace du signal pour le rapport.
 
-### 9.7 Porteuse de réveil HackRF (bandes libres)
+### 9.7 Émissions : porteuse, balayage, signal de test, Flipper, balise M5StickC (bandes libres)
 
 Courte porteuse non modulée émise par le HackRF pour réveiller un objet qui sort de veille
 dès qu'il capte de l'énergie radio sur sa fréquence. Procédure complète :
@@ -1014,6 +1016,34 @@ et bloqué au-delà du coefficient d'utilisation (Arcep, décision 2014-1263 mod
 5. Une raie rouge qui apparaît juste après chaque émission est suspecte. Recommencez 2 ou
    3 fois ; sans réaction, montez le gain par pas de 5 dB jusqu'à 30.
 6. Si un appareil du client réagit (portail, volet, alarme) : arrêtez, notez-le, liste blanche.
+
+**Balayage de porteuses** (« Stimulation » > « Balayage de porteuses ») : plusieurs
+fréquences des bandes libres à la suite, 3 s chacune par défaut, avec 10 s d'écoute après
+chaque porteuse (la réception est relancée seule). Par défaut 433,920 et 868,300 MHz,
+2 tours. Le logiciel affiche le temps d'émission demandé par bande et **refuse le balayage
+entier** s'il dépasse ce qui reste sur l'heure (868 MHz : 36 s par heure). Une raie rouge
+qui apparaît pendant l'écoute qui suit toujours la même fréquence désigne la bande de l'objet.
+
+**Signal de test d'antenne** (« Stimulation » > « Signal de test d'antenne ») : porteuse
+continue ou hachée (0,5 s / 0,5 s par défaut), 20 s, mêmes bandes et mêmes limites. Le
+HackRF ne reçoit pas son propre signal : recevez-le au Flipper Zero (panneau Sub-GHz, mode
+« Niveau (RSSI) », même fréquence). Sert à vérifier un récepteur et son antenne sur un
+émetteur connu, à mesurer l'affaiblissement d'un mur ou d'une porte, à s'entraîner à la
+localisation. Notez gain et puissance estimée avec le niveau reçu.
+
+**Porteuse Flipper Zero** (« Stimulation » > « Porteuse de réveil Flipper Zero ») : le Flipper
+émet pendant que le HackRF **continue de recevoir** (balayage 860–875 MHz). Mode Debug du
+Flipper, panneau Flipper du logiciel et appli Sub-GHz fermés. Seulement 868–870 MHz : la
+puissance du Flipper (environ 12 dBm d'après son firmware) dépasse les 10 mW de la bande
+433 MHz. 30 s au plus, 36 s par heure en 868,0–868,6 MHz, compté à part du HackRF. Si le
+Flipper refuse (région, Debug), rien n'est émis : prenez la porteuse HackRF.
+
+**Balise de test M5StickC** (« Stimulation » > « Balise de test M5StickC ») : firmware
+`firmware/m5stick-balise` (téléversement comme en 9.4, à la place du scanner). Point d'accès
+Wi-Fi et/ou annonces Bluetooth « OSE-TEST-xxxx », 2 dBm / 0 dBm, 1 à 30 min, LED rouge
+allumée. Pour vérifier que le Pineapple et WiGLE la retrouvent, et s'entraîner au mode
+localisation. Ses adresses sont dans `stimulations.csv` : ne pas la confondre avec un
+appareil du client.
 
 ---
 
@@ -1075,7 +1105,7 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
-| `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique ou Porteuse HackRF) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
+| `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique, Séquence sonore, Porteuse HackRF, Balayage de porteuses, Signal de test HackRF, Porteuse Flipper, Balise M5StickC) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
 | `correlations.csv` | racine | Tableur : Date et heure ; Zone ; Fréquence (MHz) ; Mode ; Son joué ; verdict, corrélation, retard (s) et probabilité pour le son puis pour le niveau radio | **Rapport** : preuve qu'un émetteur retransmet le son de la pièce (section 9.8) |
 | `intermittents_<zone>_<date>.csv` | racine | Tableur : paramètres de l'observation, puis Fréquence ; Classement ; Occupation (%) ; Rafales ; durées et intervalle des rafales ; Crête ; Largeur ; Première ; Dernière | **Rapport** : émetteurs vus par rafales pendant une longue observation (section 9.8) |
 | `surveillance.csv` | racine | Tableur : Début ; Fin ; Type (Début de surveillance, Référence, Contrôle, Fin de surveillance) ; Zone ; Relevé ; Signaux ; Nouveaux / suspects ; Remarque | **Rapport** de la surveillance automatique (section 12) : une ligne par balayage, erreurs comprises |

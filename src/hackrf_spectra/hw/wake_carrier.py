@@ -1,4 +1,5 @@
-"""Porteuse de réveil : courte émission non modulée du HackRF, dans les bandes libres seulement.
+"""Émissions du HackRF, dans les bandes libres seulement : porteuse de réveil, balayage de
+porteuses, signal de test d'antenne.
 
 But : pendant une OSE, réveiller un objet caché qui sort de veille quand il capte de
 l'énergie radio sur sa fréquence, puis le voir émettre au balayage suivant. Ce n'est
@@ -17,7 +18,11 @@ Garde-fous appliqués ici, et non dans l'interface seulement :
 - ampli RF toujours coupé, gain d'émission plafonné à ``TXVGA_LIMIT_DB`` : puissance
   estimée au plus −13 dBm (0,05 mW), bien sous 10 mW ;
 - émission de ``MAX_BURST_S`` secondes au plus, arrêt automatique ;
-- temps d'émission cumulé sur l'heure glissante borné par le coefficient d'utilisation.
+- temps d'émission cumulé sur l'heure glissante borné par le coefficient d'utilisation ;
+- balayage : chaque pas est vérifié comme une émission seule, et le plan entier doit tenir
+  dans le temps restant de chaque bande avant que la première porteuse parte ;
+- signal de test haché : compté comme une émission continue (le temps « éteint » n'est pas
+  déduit), ce qui reste du côté prudent.
 """
 
 from __future__ import annotations
@@ -163,11 +168,20 @@ class CarrierRefused(ValueError):
     """Émission refusée par les garde-fous (fréquence, durée, gain ou temps d'émission)."""
 
 
+KEYING_CONTINUOUS = (0.0, 0.0)
+KEYINGS: tuple[tuple[str, tuple[float, float]], ...] = (
+    ("Porteuse continue", KEYING_CONTINUOUS),
+    ("Hachée 0,5 s / 0,5 s (reconnaissable à l'oreille et au RSSI)", (0.5, 0.5)),
+    ("Bips 0,1 s toutes les secondes", (0.1, 0.9)),
+)
+
+
 @dataclass(frozen=True)
 class CarrierRequest:
     freq_hz: float
     duration_s: float
     txvga_db: int
+    keying: tuple[float, float] = KEYING_CONTINUOUS   # (allumé, éteint) en secondes ; (0, 0) = continu
 
 
 def check_request(req: CarrierRequest, ledger: DutyLedger) -> FreeBand:
@@ -179,6 +193,9 @@ def check_request(req: CarrierRequest, ledger: DutyLedger) -> FreeBand:
             "émission refusée.")
     if not 0 < req.duration_s <= MAX_BURST_S:
         raise CarrierRefused(f"Durée hors limites : 1 à {MAX_BURST_S:.0f} s par émission.")
+    on, off = req.keying
+    if (on, off) != KEYING_CONTINUOUS and not (0.05 <= on <= 5 and 0.05 <= off <= 5):
+        raise CarrierRefused("Hachage hors limites : 0,05 à 5 s allumée et éteinte.")
     if not 0 <= req.txvga_db <= TXVGA_LIMIT_DB:
         raise CarrierRefused(f"Gain d'émission hors limites : 0 à {TXVGA_LIMIT_DB} dB.")
     left = ledger.remaining_s(b)
@@ -192,6 +209,95 @@ def check_request(req: CarrierRequest, ledger: DutyLedger) -> FreeBand:
 def carrier_payload(n_samples: int = 8192) -> bytes:
     """Bloc IQ int8 d'une porteuse pure au centre : I constant, Q nul."""
     return bytes([CARRIER_LEVEL, 0]) * n_samples
+
+
+def keyed_payload(on_s: float, off_s: float, rate: int = TX_SAMPLE_RATE) -> bytes:
+    """Porteuse hachée : ``on_s`` secondes allumée puis ``off_s`` éteinte, motif répété par
+    ``HackRF.start_tx``. Les bords sont adoucis sur 1 ms pour ne pas étaler le spectre."""
+    import numpy as np
+
+    n_on, n_off = int(round(on_s * rate)), int(round(off_s * rate))
+    if n_on <= 0 or n_off <= 0:
+        return carrier_payload()
+    ramp = max(1, min(rate // 1000, n_on // 4))
+    env = np.ones(n_on)
+    w = 0.5 - 0.5 * np.cos(np.pi * np.arange(ramp) / ramp)
+    env[:ramp] = w
+    env[-ramp:] = w[::-1]
+    i = np.concatenate([np.round(env * CARRIER_LEVEL), np.zeros(n_off)]).astype(np.int8)
+    iq = np.zeros(2 * i.size, dtype=np.int8)
+    iq[0::2] = i
+    return iq.tobytes()
+
+
+def request_payload(req: CarrierRequest) -> bytes:
+    on, off = req.keying
+    return keyed_payload(on, off) if on > 0 and off > 0 else carrier_payload()
+
+
+# -- balayage de porteuses ------------------------------------------------------
+MAX_SWEEP_STEPS = 60
+MAX_LISTEN_S = 60.0
+
+
+def sweep_frequencies(band_keys: Iterable[str], points: int = 1) -> list[float]:
+    """Fréquences d'un balayage : ``points`` par bande, réparties dans la plage autorisée
+    (marges comprises). Un seul point : la fréquence par défaut de la bande."""
+    freqs: list[float] = []
+    for key in band_keys:
+        b = band(key)
+        if points <= 1:
+            freqs.append(b.default_hz)
+            continue
+        lo, hi = b.allowed_range()
+        step = (hi - lo) / points
+        freqs.extend(round(lo + step * (k + 0.5), -3) for k in range(points))  # au kHz près
+    return freqs
+
+
+@dataclass(frozen=True)
+class SweepPlan:
+    """Suite de porteuses : chaque fréquence émise ``dwell_s`` secondes, suivie d'une écoute
+    de ``listen_s`` secondes (réception relancée, 0 = enchaîner), le tout ``cycles`` fois."""
+
+    freqs: tuple[float, ...]
+    dwell_s: float
+    listen_s: float
+    txvga_db: int
+    cycles: int = 1
+
+    def steps(self) -> list[CarrierRequest]:
+        one = [CarrierRequest(f, self.dwell_s, self.txvga_db) for f in self.freqs]
+        return one * max(1, int(self.cycles))
+
+    def total_s(self) -> float:
+        return len(self.steps()) * (self.dwell_s + self.listen_s)
+
+
+def check_plan(plan: SweepPlan, ledger: DutyLedger) -> dict[str, float]:
+    """Vérifie tout le balayage avant d'émettre ; renvoie le temps d'émission par bande."""
+    steps = plan.steps()
+    if not steps:
+        raise CarrierRefused("Choisissez au moins une bande.")
+    if len(steps) > MAX_SWEEP_STEPS:
+        raise CarrierRefused(f"Trop de pas : {len(steps)} (au plus {MAX_SWEEP_STEPS}). "
+                             "Réduisez le nombre de fréquences ou de tours.")
+    if not 0 <= plan.listen_s <= MAX_LISTEN_S:
+        raise CarrierRefused(f"Écoute entre deux porteuses : 0 à {MAX_LISTEN_S:.0f} s.")
+    usage: dict[str, float] = {}
+    empty = DutyLedger()
+    for req in steps:
+        b = check_request(req, empty)   # fréquence, durée, gain : chaque pas comme une émission seule
+        usage[b.key] = usage.get(b.key, 0.0) + req.duration_s
+    for key, need in usage.items():
+        b = band(key)
+        left = ledger.remaining_s(b)
+        if need > left:
+            raise CarrierRefused(
+                f"Balayage trop long pour la bande {b.low_hz / 1e6:.3f}–{b.high_hz / 1e6:.3f} MHz : "
+                f"il demande {need:.0f} s d'émission, il en reste {left:.0f} s sur l'heure glissante "
+                f"(coefficient d'utilisation {b.duty * 100:g} %).")
+    return usage
 
 
 class CarrierTransmitter:
@@ -245,7 +351,7 @@ class CarrierTransmitter:
             dev.set_txvga_gain(min(int(req.txvga_db), TXVGA_LIMIT_DB))
             start = self._clock()
             self.started_at = start
-            dev.start_tx(carrier_payload())
+            dev.start_tx(request_payload(req))
             deadline = start + req.duration_s
             while not self._stop.is_set():
                 now = self._clock()
