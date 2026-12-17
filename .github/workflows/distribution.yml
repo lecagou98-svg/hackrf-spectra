@@ -4,12 +4,15 @@ name: Distribution
 # versions portables pour clé USB, en édition complète et autonome.
 # - pull request touchant la distribution : construction + essais, fichiers gardés 3 jours
 #   dans l'onglet Actions (section « Artifacts » de l'exécution) ;
-# - étiquette vX.Y.Z poussée : mêmes fichiers attachés à une « Release » GitHub ;
+# - étiquette vX.Y.Z poussée, ou Release publiée à la main : fichiers attachés à la Release ;
 # - lancement à la main (Actions > Distribution > Run workflow) : comme une pull request.
 
 on:
   push:
     tags: ["v*"]
+  # Release publiée à la main sur GitHub (Releases > Draft a new release, étiquette vX.Y.Z).
+  release:
+    types: [published]
   pull_request:
     paths:
       - "packaging/**"
@@ -23,6 +26,12 @@ on:
 
 permissions:
   contents: read
+
+# Une Release créée à la main déclenche aussi l'événement « push » de son étiquette :
+# une seule construction par étiquette.
+concurrency:
+  group: distribution-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   ZADIG_URL: https://github.com/pbatard/libwdi/releases/download/v1.5.1/zadig-2.9.exe
@@ -159,6 +168,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l fichiers
-          gh release create "$GITHUB_REF_NAME" fichiers/* --repo "$GITHUB_REPOSITORY" \
-            --title "HackRF Spectra ${GITHUB_REF_NAME#v}" \
-            --notes "Installateur Windows, versions portables (clé USB) Windows et Ubuntu, éditions complète et autonome. Procédure : fiche-installation-cle.pdf (dans chaque version)."
+          # La Release peut déjà exister (créée à la main sur GitHub, ce qui crée l'étiquette
+          # et lance ce workflow) : on y ajoute alors les fichiers.
+          if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+              --title "HackRF Spectra ${GITHUB_REF_NAME#v}" \
+              --notes "Installateur Windows, versions portables (clé USB) Windows et Ubuntu, éditions complète et autonome. Procédure : fiche-installation-cle.pdf (dans chaque version)."
+          fi
+          gh release upload "$GITHUB_REF_NAME" fichiers/* --repo "$GITHUB_REPOSITORY" --clobber

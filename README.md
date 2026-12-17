@@ -129,7 +129,7 @@ complète et en édition autonome (missions en sous-traitance, sans Intelliris) 
 Procédure pas à pas et commandes : [`docs/fiche-installation-cle.md`](docs/fiche-installation-cle.md)
 (PDF : `docs/fiche-installation-cle.pdf`). Vérification : `hackrf-spectra --diagnostic`.
 Construction : `packaging/construire.py`, lancé par le workflow « Distribution » ; une
-étiquette `vX.Y.Z` poussée crée la Release.
+étiquette `vX.Y.Z` poussée, ou une Release publiée sur GitHub avec cette étiquette, reçoit les fichiers.
 
 ## Installation sous Ubuntu depuis le code (22.04 ou plus récent)
 
