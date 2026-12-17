@@ -149,5 +149,13 @@ class StimulusOutput:
                 self._stream = None
 
     @property
+    def latency_s(self) -> float:
+        """Retard annoncé par PortAudio entre le calcul du son et sa sortie (0 si inconnu)."""
+        try:
+            return float(self._stream.latency) if self._stream is not None else 0.0
+        except (AttributeError, TypeError, ValueError):
+            return 0.0
+
+    @property
     def active(self) -> bool:
         return self._stream is not None and not self.generator.finished

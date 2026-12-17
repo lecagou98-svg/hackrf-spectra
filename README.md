@@ -211,6 +211,19 @@ Menu « Stimulation » :
 Chaque stimulation est notée dans `stimulations.csv` du dossier de mission. Procédure et
 sources réglementaires : [`docs/stimulation.md`](docs/stimulation.md).
 
+## Analyser un signal suspect en profondeur
+
+- **Test de corrélation acoustique** (menu « Stimulation ») : le PC joue un son haché selon
+  un motif tiré au hasard ; le logiciel cherche ce motif dans le son démodulé (FM, AM, BLU) et
+  dans le niveau radio du signal écouté. « Corrélé » : l'émetteur retransmet le son de la
+  pièce, c'est un micro. Le son démodulé n'est ni joué ni enregistré pendant le test.
+  Résultats dans `correlations.csv`.
+- **Émetteurs intermittents** (menu « Affichage ») : maintien du maximum et taux
+  d'occupation par fréquence sur une longue observation, émetteurs classés (salve unique,
+  intermittent, périodique, continu), export CSV.
+
+Mode opératoire et limites : [`docs/analyse-approfondie.md`](docs/analyse-approfondie.md).
+
 ## Développement
 
 ```bash
