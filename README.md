@@ -373,6 +373,15 @@ du Flipper Zero, et alerte (bip, bandeau rouge, barre d'état) à la première a
 
 Voir [docs/suivi-client.md](docs/suivi-client.md).
 
+### Test d'antennes (bandes couvertes)
+
+Menu « Matériel > Test d'antennes (bandes couvertes)… ». Réception seule : chaque antenne est
+mesurée à son tour sur les émetteurs ambiants (FM, DAB+, TNT, relais 4G/5G, DECT, Wi-Fi), avec une
+mesure témoin sans antenne. Tableau bande par bande (Bonne / Moyenne / Faible / pas d'émetteur
+ambiant), courbes, export CSV + image, et enregistrement direct dans les profils d'antenne.
+Voir [docs/test-antennes.md](docs/test-antennes.md). Essais de détection avec des implants de
+test (Pineapple, câble O.MG, Key Croc, Screen Crab) : fiche OSE, section 14.
+
 ## Licence
 
 GPL-3.0-or-later (voir `LICENSE`). libhackrf est distribuée sous GPL-2.0-or-later.

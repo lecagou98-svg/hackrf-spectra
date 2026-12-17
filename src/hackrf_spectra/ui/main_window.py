@@ -84,6 +84,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.audio: Optional[AudioOutput] = None
         self.listener: Optional[Listener] = None
         self.locator = None   # fenêtre « Mode localisation », créée à la première ouverture
+        self.antenna_test = None   # fenêtre « Test d'antennes », créée à la première ouverture
         self._level_t = 0.0
         self._audio_error = ""
         self._last_channel = None
@@ -395,6 +396,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.hardware_menu.addSeparator()
         profiles = self.hardware_menu.addAction("Profils d'antenne (gain par bande)…")
         profiles.triggered.connect(lambda: self.mission.show_antenna_profiles())
+        test = self.hardware_menu.addAction("Test d'antennes (bandes couvertes)…")
+        test.triggered.connect(self.open_antenna_test)
         self._build_surveillance_menu()
         self._build_stimulation_menu()
         self._build_help_menu()
@@ -436,6 +439,36 @@ class MainWindow(QtWidgets.QMainWindow):
         self.locator.raise_()
         self.locator.activateWindow()
         return self.locator
+
+    def open_antenna_test(self):
+        """Fenêtre non modale alimentée par le balayage (voir ``_refresh_sweep``)."""
+        if self.antenna_test is None:
+            from .antenna_test_window import AntennaTestWindow
+
+            box = self.mission.antenna_box
+            names = [box.itemText(i) for i in range(box.count()) if box.itemText(i) != "Autre"]
+            self.antenna_test = AntennaTestWindow(
+                self, names=names, store=self.mission.antennas,
+                gains_getter=lambda: vars(self.sweep_gains()).copy(),
+                prepare_sweep=self._prepare_antenna_sweep,
+                folder_getter=lambda: self._mission_info()[0])
+            self.antenna_test.profiles_changed.connect(self.mission._on_profiles_changed)
+        self.antenna_test.show()
+        self.antenna_test.raise_()
+        self.antenna_test.activateWindow()
+        return self.antenna_test
+
+    def _prepare_antenna_sweep(self) -> str:
+        from .antenna_test_window import SWEEP_BIN_HZ, SWEEP_HIGH_MHZ, SWEEP_LOW_MHZ
+
+        self.mode_box.setCurrentText(MODE_SWEEP)
+        self.sweep.set_range(SWEEP_LOW_MHZ, SWEEP_HIGH_MHZ, SWEEP_BIN_HZ)
+        if not self.running:
+            self.start_button.setChecked(True)
+        if not self.running:
+            return "Balayage réglé, mais la réception n'a pas démarré : vérifiez le HackRF puis cliquez sur Démarrer."
+        return (f"Balayage {SWEEP_LOW_MHZ}–{SWEEP_HIGH_MHZ} MHz lancé. Gardez les mêmes gains pour toutes les "
+                "antennes ; mesurez d'abord le témoin sans antenne.")
 
     def _locator_hint(self) -> str:
         if self.sweep_mode:
@@ -1136,6 +1169,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.intermittent.feed(freqs, frame.peak, unit="dB",
                                    threshold_db=self.sweep.effective_threshold(frame.new_sweeps),
                                    floor=self.sweep._floor)
+            if self.antenna_test is not None and self.antenna_test.measuring:
+                self.antenna_test.feed(freqs, frame.peak, frame.mean, frame.new_sweeps)
         self._count_frame(lambda: f"{frame.total_sweeps} balayages ({frame.sweeps_per_second:.1f}/s)")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -1149,6 +1184,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stimulation.shutdown()
         if self.correlation is not None:
             self.correlation.shutdown()
+        if self.antenna_test is not None:
+            self.antenna_test.shutdown()
         self.intermittent.shutdown()
         self.timeline.shutdown()
         self.sweep.shutdown()
