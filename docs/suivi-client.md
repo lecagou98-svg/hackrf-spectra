@@ -1,6 +1,6 @@
 # Contrôle précédent, profils d'antenne et liste de contrôle par pièce
 
-Trois aides au déroulé d'une mission OSE (version 0.14.0). Réception seule : rien n'est émis.
+Trois aides au déroulé d'une mission OSE (version 0.16.0). Réception seule : rien n'est émis.
 
 ## 1. Comparer avec le contrôle précédent chez le même client
 

@@ -171,3 +171,191 @@ class StimulusGenerator:
             out[:k] = np.clip(sig * float(np.clip(self.s.volume, 0.0, 1.0)), -1.0, 1.0)
         self._n += n
         return out
+
+
+# -- séquences programmables ------------------------------------------------------
+KIND_SILENCE = "Silence"
+MAX_SEQUENCE_S = 3600.0
+
+# Mot-clé de début de ligne → type de son.
+_KEYWORDS = {
+    "brouhaha": KIND_BABBLE, "parole": KIND_BABBLE,
+    "tonalite": KIND_TONE, "tonalité": KIND_TONE, "ton": KIND_TONE,
+    "sirene": KIND_SIREN, "sirène": KIND_SIREN,
+    "rose": KIND_PINK, "bruit": KIND_PINK,
+    "wav": KIND_FILE, "fichier": KIND_FILE,
+    "silence": KIND_SILENCE, "pause": KIND_SILENCE,
+}
+_WORD = {KIND_BABBLE: "brouhaha", KIND_TONE: "tonalité", KIND_SIREN: "sirène", KIND_PINK: "rose",
+         KIND_FILE: "wav", KIND_SILENCE: "silence"}
+
+SEQUENCE_HELP = (
+    "Une étape par ligne : son, durée, puis volume, fréquence ou fichier si besoin.\n"
+    "Sons : brouhaha, tonalité, sirène, rose, wav, silence. Exemples :\n"
+    "  brouhaha 10 s 40 %\n"
+    "  tonalité 1000 Hz 5 s 60 %\n"
+    "  wav \"C:\\\\sons\\\\voix.wav\" 15 s 70 %\n"
+    "  silence 20 s\n"
+    "Le texte après # est un commentaire.")
+
+SEQUENCE_PRESETS: dict[str, str] = {
+    "Seuil VOX : volume croissant": (
+        "# Le volume monte par paliers : le palier où le micro se réveille donne son seuil.\n"
+        "brouhaha 8 s 15 %\nsilence 15 s\nbrouhaha 8 s 30 %\nsilence 15 s\n"
+        "brouhaha 8 s 50 %\nsilence 15 s\nbrouhaha 8 s 75 %\nsilence 15 s\n"
+        "brouhaha 8 s 100 %\nsilence 15 s\n"),
+    "Tonalités 300 à 3400 Hz": (
+        "# Une tonalité par zone de la bande téléphonique, pour un VOX filtré.\n"
+        "tonalité 300 Hz 4 s 60 %\nsilence 6 s\ntonalité 700 Hz 4 s 60 %\nsilence 6 s\n"
+        "tonalité 1000 Hz 4 s 60 %\nsilence 6 s\ntonalité 2000 Hz 4 s 60 %\nsilence 6 s\n"
+        "tonalité 3400 Hz 4 s 60 %\nsilence 6 s\n"),
+    "Conversation intermittente": (
+        "# Imite une réunion : prises de parole irrégulières, silences variés.\n"
+        "brouhaha 12 s 60 %\nsilence 5 s\nbrouhaha 4 s 70 %\nsilence 25 s\n"
+        "brouhaha 20 s 60 %\nsilence 10 s\nsirène 4 s 50 %\nsilence 30 s\n"),
+}
+
+
+@dataclass
+class SequenceStep:
+    kind: str
+    duration_s: float
+    volume: float = 0.6
+    tone_hz: float = 1000.0
+    wav_path: str = ""
+
+    def to_line(self) -> str:
+        parts = [_WORD[self.kind]]
+        if self.kind == KIND_FILE:
+            parts.append(f'"{self.wav_path}"')
+        if self.kind == KIND_TONE:
+            parts.append(f"{self.tone_hz:g} Hz")
+        parts.append(f"{self.duration_s:g} s")
+        if self.kind != KIND_SILENCE:
+            parts.append(f"{round(self.volume * 100)} %")
+        return " ".join(parts).replace(".", ",") if self.kind != KIND_FILE else " ".join(parts)
+
+
+def parse_sequence(text: str) -> list[SequenceStep]:
+    """Lit une séquence (une étape par ligne). Lève ``ValueError`` avec le numéro de ligne."""
+    import re
+    import shlex
+
+    steps: list[SequenceStep] = []
+    for no, raw in enumerate(text.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        try:
+            tokens = shlex.split(line, posix=False)
+        except ValueError:
+            raise ValueError(f"Ligne {no} : guillemet non fermé.") from None
+        kind = _KEYWORDS.get(tokens[0].lower())
+        if kind is None:
+            raise ValueError(f"Ligne {no} : son « {tokens[0]} » inconnu (brouhaha, tonalité, sirène, "
+                             "rose, wav, silence).")
+        rest = " ".join(tokens[1:])
+        wav = ""
+        if kind == KIND_FILE:
+            quoted = [t for t in tokens[1:] if len(t) > 1 and t[0] == t[-1] and t[0] in "\"'"]
+            if not quoted:
+                raise ValueError(f"Ligne {no} : donnez le fichier entre guillemets.")
+            wav = quoted[0][1:-1]
+            rest = rest.replace(quoted[0], " ")
+        num = r"(\d+(?:[.,]\d+)?)"
+        dur = re.search(num + r"\s*s\b", rest)
+        if dur is None:
+            raise ValueError(f"Ligne {no} : durée manquante (par exemple « 10 s »).")
+        duration = float(dur.group(1).replace(",", "."))
+        if not 0.1 <= duration <= 600:
+            raise ValueError(f"Ligne {no} : durée de 0,1 à 600 s.")
+        vol = re.search(num + r"\s*%", rest)
+        volume = float(vol.group(1).replace(",", ".")) / 100 if vol else 0.6
+        if not 0.0 <= volume <= 1.0:
+            raise ValueError(f"Ligne {no} : volume de 0 à 100 %.")
+        hz = re.search(num + r"\s*hz\b", rest, flags=re.IGNORECASE)
+        tone = float(hz.group(1).replace(",", ".")) if hz else 1000.0
+        if kind == KIND_TONE and not 50 <= tone <= 12_000:
+            raise ValueError(f"Ligne {no} : fréquence de 50 à 12 000 Hz.")
+        steps.append(SequenceStep(kind, duration, volume, tone, wav))
+    if not steps:
+        raise ValueError("Séquence vide.")
+    return steps
+
+
+def sequence_duration_s(steps: list[SequenceStep], repeat: int = 1) -> float:
+    return sum(s.duration_s for s in steps) * max(1, int(repeat))
+
+
+def describe_sequence(name: str, steps: list[SequenceStep], repeat: int) -> str:
+    vols = [s.volume for s in steps if s.kind != KIND_SILENCE]
+    vmax = f", volume max {round(max(vols) * 100)} %" if vols else ""
+    lines = " | ".join(s.to_line() for s in steps)
+    return (f"Séquence « {name} » : {len(steps)} étapes × {max(1, repeat)}{vmax} "
+            f"({sequence_duration_s(steps, repeat):g} s) : {lines}")
+
+
+class SequenceGenerator:
+    """Enchaîne les étapes (chacune avec ses fondus), ``repeat`` fois, même interface que
+    ``StimulusGenerator`` : ``pull``, ``finished``, ``elapsed_s``."""
+
+    def __init__(self, steps: list[SequenceStep], repeat: int = 1, rate: int = RATE,
+                 seed: Optional[int] = None):
+        total = sequence_duration_s(steps, repeat)
+        if total > MAX_SEQUENCE_S:
+            raise ValueError(f"Séquence trop longue : {total:.0f} s (au plus {MAX_SEQUENCE_S:.0f} s).")
+        self.steps = list(steps) * max(1, int(repeat))
+        self.rate = rate
+        self._seed = seed
+        self._wavs: dict[str, np.ndarray] = {}
+        for s in steps:
+            if s.kind == KIND_FILE and s.wav_path not in self._wavs:
+                self._wavs[s.wav_path] = read_wav(s.wav_path, rate)
+        self._index = -1
+        self._current: Optional[StimulusGenerator] = None
+        self._done_s = 0.0
+        self._n = 0
+        self._total = int(round(total * rate))
+        self._next()
+
+    def _next(self) -> None:
+        if self._current is not None:
+            self._done_s += self.steps[self._index].duration_s
+        self._index += 1
+        if self._index >= len(self.steps):
+            self._current = None
+            return
+        s = self.steps[self._index]
+        settings = StimulusSettings(kind=s.kind if s.kind != KIND_SILENCE else KIND_TONE,
+                                    tone_hz=s.tone_hz, duration_s=s.duration_s,
+                                    volume=0.0 if s.kind == KIND_SILENCE else s.volume,
+                                    wav_path=s.wav_path)
+        seed = None if self._seed is None else self._seed + self._index
+        self._current = StimulusGenerator(settings, self.rate, seed=seed, wav=self._wavs.get(s.wav_path))
+
+    @property
+    def finished(self) -> bool:
+        return self._current is None
+
+    @property
+    def elapsed_s(self) -> float:
+        return min(self._n, self._total) / self.rate
+
+    @property
+    def step_index(self) -> int:
+        return min(self._index, len(self.steps) - 1)
+
+    def pull(self, n: int) -> np.ndarray:
+        out = np.zeros(n, dtype=np.float32)
+        done = 0
+        while done < n and self._current is not None:
+            gen = self._current
+            left = gen._total - gen._n
+            k = min(n - done, left)
+            if k > 0:
+                out[done:done + k] = gen.pull(k)
+                done += k
+            if gen.finished:
+                self._next()
+        self._n += n
+        return out

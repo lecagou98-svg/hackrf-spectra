@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 12, décembre 2026, pour HackRF Spectra v0.14.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 14, décembre 2026, pour HackRF Spectra v0.16.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -137,16 +137,23 @@ Un appareil caché peut dormir pendant le contrôle. Avant ou pendant un second 
 - **son** (micros à déclenchement par la voix, VOX) : menu « Stimulation » >
   « Stimulation acoustique (micros VOX) », « Brouhaha de parole », par salves 10 s / 20 s,
   2 min, volume d'une conversation, PC au centre de la pièce. Le balayage continue pendant
-  le son. À défaut : parlez, mettez de la musique ;
+  le son. À défaut : parlez, mettez de la musique. Pour trouver le seuil d'un VOX :
+  « Séquence sonore programmable… », modèle « Seuil VOX : volume croissant » ;
 - **porteuse radio** (objets qui se réveillent en captant une émission sur leur fréquence) :
-  menu « Stimulation » > « Porteuse de réveil HackRF (bandes libres) », section 9.7.
+  menu « Stimulation » > « Porteuse de réveil HackRF » (une fréquence) ou « Balayage de
+  porteuses » (plusieurs fréquences enchaînées), section 9.7.
   Seulement avec l'accord écrit du client, alarme du client hors service ;
 - allumez et éteignez la lumière, bougez dans la pièce (déclenchement par mouvement) ;
 - pour un véhicule : roulez quelques minutes, ouvrez et fermez les portes, démarrez le moteur ;
 - laissez tourner le balayage sur les fenêtres de la cible (section 6) au moins 10 à 15 min.
 
+Pendant ce temps, panneau « Émetteurs intermittents » (menu « Affichage ») sur « Observer » :
+il garde tout ce qui est apparu au moins une fois et classe les émetteurs par rafales
+(section 9.8).
+
 Une nouvelle raie rouge qui **apparaît au rythme des salves** de son ou juste après chaque
-porteuse est suspecte. Ni le son ni la porteuse ne réveillent un micro GSM/4G qui attend un
+porteuse est suspecte. Pour **prouver** qu'un signal suspect est un micro : test de
+corrélation acoustique (section 9.8). Ni le son ni la porteuse ne réveillent un micro GSM/4G qui attend un
 appel, ni un micro télécommandé par un code. Chaque stimulation est notée dans
 `stimulations.csv`.
 
@@ -294,14 +301,18 @@ qui monte quand on s'approche.
 
 **Confirmer sans écouter.** En mode zoom sur le signal, faites du bruit dans la pièce :
 la trace d'un émetteur FM qui transmet le son s'élargit souvent sur le waterfall avec le
-bruit. L'écoute (FM étroite) n'est à faire que si elle est indispensable et autorisée.
+bruit. **Prouver** : test de corrélation acoustique en FM étroite (section 9.8), qui ne fait
+pas entendre le signal. L'écoute (FM étroite) n'est à faire que si elle est indispensable et
+autorisée.
 
 ### 6.3 Micros numériques (DECT, Wi-Fi, Bluetooth, 4G)
 
 Ils reprennent les bandes des appareils grand public : voir 6.1 (4G), 6.5 (Wi-Fi),
 6.6 (Bluetooth) et 6.7 (DECT). Certains enregistrent puis transmettent par **rafales**
 (quelques secondes, de temps en temps) : relevé long sur la fenêtre concernée, persistance
-« Infinie (crête) ». Un micro qui enregistre sur carte sans émettre est **invisible** :
+« Infinie (crête) », panneau « Émetteurs intermittents » sur « Observer » 15 min à 1 h
+(section 9.8). S'il réagit au son (VOX), le test de corrélation sur le **niveau radio** le
+montre même sans savoir le démoduler. Un micro qui enregistre sur carte sans émettre est **invisible** :
 fouille physique et NLJD.
 
 ### 6.4 Caméras cachées
@@ -974,7 +985,7 @@ signal suffisent.
   dans le dossier de la mission (par exemple un sous-dossier `captures`) et notez la pièce et
   l'heure : c'est la trace du signal pour le rapport.
 
-### 9.7 Porteuse de réveil HackRF (bandes libres)
+### 9.7 Émissions : porteuse, balayage, signal de test, Flipper, balise M5StickC (bandes libres)
 
 Courte porteuse non modulée émise par le HackRF pour réveiller un objet qui sort de veille
 dès qu'il capte de l'énergie radio sur sa fréquence. Procédure complète :
@@ -1006,7 +1017,76 @@ et bloqué au-delà du coefficient d'utilisation (Arcep, décision 2014-1263 mod
    3 fois ; sans réaction, montez le gain par pas de 5 dB jusqu'à 30.
 6. Si un appareil du client réagit (portail, volet, alarme) : arrêtez, notez-le, liste blanche.
 
+**Balayage de porteuses** (« Stimulation » > « Balayage de porteuses ») : plusieurs
+fréquences des bandes libres à la suite, 3 s chacune par défaut, avec 10 s d'écoute après
+chaque porteuse (la réception est relancée seule). Par défaut 433,920 et 868,300 MHz,
+2 tours. Le logiciel affiche le temps d'émission demandé par bande et **refuse le balayage
+entier** s'il dépasse ce qui reste sur l'heure (868 MHz : 36 s par heure). Une raie rouge
+qui apparaît pendant l'écoute qui suit toujours la même fréquence désigne la bande de l'objet.
+
+**Signal de test d'antenne** (« Stimulation » > « Signal de test d'antenne ») : porteuse
+continue ou hachée (0,5 s / 0,5 s par défaut), 20 s, mêmes bandes et mêmes limites. Le
+HackRF ne reçoit pas son propre signal : recevez-le au Flipper Zero (panneau Sub-GHz, mode
+« Niveau (RSSI) », même fréquence). Sert à vérifier un récepteur et son antenne sur un
+émetteur connu, à mesurer l'affaiblissement d'un mur ou d'une porte, à s'entraîner à la
+localisation. Notez gain et puissance estimée avec le niveau reçu.
+
+**Porteuse Flipper Zero** (« Stimulation » > « Porteuse de réveil Flipper Zero ») : le Flipper
+émet pendant que le HackRF **continue de recevoir** (balayage 860–875 MHz). Mode Debug du
+Flipper, panneau Flipper du logiciel et appli Sub-GHz fermés. Seulement 868–870 MHz : la
+puissance du Flipper (environ 12 dBm d'après son firmware) dépasse les 10 mW de la bande
+433 MHz. 30 s au plus, 36 s par heure en 868,0–868,6 MHz, compté à part du HackRF. Si le
+Flipper refuse (région, Debug), rien n'est émis : prenez la porteuse HackRF.
+
+**Balise de test M5StickC** (« Stimulation » > « Balise de test M5StickC ») : firmware
+`firmware/m5stick-balise` (téléversement comme en 9.4, à la place du scanner). Point d'accès
+Wi-Fi et/ou annonces Bluetooth « OSE-TEST-xxxx », 2 dBm / 0 dBm, 1 à 30 min, LED rouge
+allumée. Pour vérifier que le Pineapple et WiGLE la retrouvent, et s'entraîner au mode
+localisation. Ses adresses sont dans `stimulations.csv` : ne pas la confondre avec un
+appareil du client.
+
 ---
+
+### 9.8 Analyse approfondie d'un signal suspect (réception seule)
+
+Détails, exemples et limites : `docs/analyse-approfondie.md`.
+
+#### A. Test de corrélation acoustique : ce signal est-il un micro ?
+
+Le PC joue un son haché selon un motif tiré au hasard ; le logiciel cherche ce motif dans le
+son démodulé et dans le niveau radio du signal suspect.
+
+1. Mode zoom sur le signal, panneau d'écoute « Activer », mode **FM étroite** (micro VHF/UHF,
+   babyphone analogique), FM large, AM ou BLU selon le signal.
+2. Menu « Stimulation » > « Test de corrélation acoustique (preuve d'un micro)… ».
+3. Enceinte ou PC au centre de la pièce, volume d'une conversation. « Lancer le test »,
+   silence 20 à 35 s.
+4. **Corrélé** (rouge) : l'émetteur retransmet le son de la pièce. Retard de quelques ms =
+   analogique ; une seconde ou plus = numérique. **Douteux** : refaire plus près, plus fort,
+   63 éléments. **Non corrélé** : le son ne passe pas par ce signal dans ces conditions
+   (n'innocente pas un micro hors de portée du son ou à émission différée).
+5. Témoin : une station FM doit sortir « Non corrélé ».
+
+Le son démodulé est coupé pendant le test et n'est pas enregistré (seule son énergie par
+tranches de 20 ms sert au calcul). Accord écrit du client, comme pour l'écoute. Résultat
+noté dans `correlations.csv`. Un micro numérique (DECT, Wi-Fi, 4G) ne se teste que par son
+niveau radio, et seulement s'il réagit au son.
+
+#### B. Émetteurs intermittents : ce qui n'émet que par rafales
+
+1. Menu « Affichage » > « Émetteurs intermittents (occupation, maximum) ».
+2. Balayage (plage aussi étroite que possible) ou zoom, puis « Observer ». PC et antenne
+   immobiles, 15 min au minimum, 1 h pour un micro à rafales soupçonné ; stimulation
+   acoustique par salves en même temps si besoin.
+3. Courbe rouge : maximum vu ; courbe orange : part du temps où la fréquence est occupée.
+4. Liste : **Salve unique** (rouge), **Intermittent** (orange), **Intermittent périodique**
+   (jaune), Continu (gris). Regarder d'abord les rouges et orange absents de la référence et
+   de la liste blanche. Double-clic : zoom, puis test de corrélation.
+5. « Exporter CSV » : `intermittents_<zone>_<date>.csv` dans le dossier de mission.
+
+Classement indicatif : capteurs météo, compteurs, télécommandes et balises émettent aussi par
+rafales. Avec un plan large, augmenter « Fusion des absences » (une fréquence n'est revue
+qu'à chaque passage du balayage).
 
 ## 10. Les fichiers de la mission : où ils sont, à quoi ils servent
 
@@ -1025,7 +1105,9 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
 | fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
-| `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique ou Porteuse HackRF) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
+| `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique, Séquence sonore, Porteuse HackRF, Balayage de porteuses, Signal de test HackRF, Porteuse Flipper, Balise M5StickC) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
+| `correlations.csv` | racine | Tableur : Date et heure ; Zone ; Fréquence (MHz) ; Mode ; Son joué ; verdict, corrélation, retard (s) et probabilité pour le son puis pour le niveau radio | **Rapport** : preuve qu'un émetteur retransmet le son de la pièce (section 9.8) |
+| `intermittents_<zone>_<date>.csv` | racine | Tableur : paramètres de l'observation, puis Fréquence ; Classement ; Occupation (%) ; Rafales ; durées et intervalle des rafales ; Crête ; Largeur ; Première ; Dernière | **Rapport** : émetteurs vus par rafales pendant une longue observation (section 9.8) |
 | `surveillance.csv` | racine | Tableur : Début ; Fin ; Type (Début de surveillance, Référence, Contrôle, Fin de surveillance) ; Zone ; Relevé ; Signaux ; Nouveaux / suspects ; Remarque | **Rapport** de la surveillance automatique (section 12) : une ligne par balayage, erreurs comprises |
 | `comparaison-controle-precedent.csv` | racine | Tableur : Pièce ; Catégorie ; Statut ; Élément ; Avant ; Maintenant ; Écart ; Commentaire | **Rapport** : ce qui a changé depuis le contrôle précédent chez ce client (section 13.1) |
 | `liste-controle.csv` | racine | Tableur : Pièce ; Étape ; État ; Automatique ; Preuve ou note ; Coché le | **Rapport** : étapes faites par pièce (section 13.3) |
@@ -1040,7 +1122,7 @@ profils d'antenne (section 13.2).
 **Dans Intelliris.** Le paquet contient les relevés (PNG et CSV de crête) et les détections
 Wi-Fi, Bluetooth et Sub-GHz (appareils de l'inventaire, télécommandes du Flipper) ; les
 appareils présents apparaissent aussi dans le commentaire des signaux. `synthese-signaux.csv`,
-`inventaire-appareils.csv`, `flipper-balayage.csv`, `flipper-rfid.csv` et `stimulations.csv` sont à joindre à la
+`inventaire-appareils.csv`, `flipper-balayage.csv`, `flipper-rfid.csv`, `stimulations.csv`, `correlations.csv` et `intermittents_…csv` sont à joindre à la
 main au dossier si le rapport en a besoin.
 
 ## 11. Récapitulatif des bandes (France)
