@@ -18,6 +18,7 @@ from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
 from ..hw.listener import Listener
 from ..hw.source import HackRFSource, SimulatedSource, Source, TunerSettings
 from ..hw.sweep_source import HackRFSweepSource, SimulatedSweepSource, SweepGains, SweepSource
+from .checklist_panel import ChecklistPanel
 from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
@@ -109,6 +110,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_flipper_dock()
         self._build_timeline_dock()
         self._build_intermittent_dock()
+        self._build_checklist_dock()
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -344,6 +346,24 @@ class MainWindow(QtWidgets.QMainWindow):
         action.setText("Émetteurs intermittents (occupation, maximum)")
         self.view_menu.addAction(action)
 
+    def _build_checklist_dock(self) -> None:
+        self.checklist = ChecklistPanel(self.mission, self)
+        dock = QtWidgets.QDockWidget("Liste de contrôle", self)
+        dock.setObjectName("liste-controle")
+        dock.setWidget(self.checklist.widget)
+        dock.setFeatures(QtWidgets.QDockWidget.DockWidgetMovable | QtWidgets.QDockWidget.DockWidgetFloatable
+                         | QtWidgets.QDockWidget.DockWidgetClosable)
+        self.addDockWidget(QtCore.Qt.RightDockWidgetArea, dock)
+        self.tabifyDockWidget(self.mission_dock, dock)
+        self.mission_dock.raise_()
+        self.checklist_dock = dock
+        action = dock.toggleViewAction()
+        action.setText("Liste de contrôle par pièce")
+        self.view_menu.addAction(action)
+        self.checklist.progress_changed.connect(
+            lambda done, total: dock.setWindowTitle(f"Liste de contrôle ({100 * done // total} %)" if total
+                                                    else "Liste de contrôle"))
+
     def _on_timeline_alerts(self, n: int) -> None:
         self.timeline_dock.setWindowTitle(f"Chronologie par pièce ({n} alerte{'s' if n > 1 else ''})" if n
                                           else "Chronologie par pièce")
@@ -368,6 +388,9 @@ class MainWindow(QtWidgets.QMainWindow):
         loc = self.hardware_menu.addAction("Mode localisation (jauge et bip)…")
         loc.setShortcut(QtGui.QKeySequence("Ctrl+L"))
         loc.triggered.connect(self.open_locator)
+        self.hardware_menu.addSeparator()
+        profiles = self.hardware_menu.addAction("Profils d'antenne (gain par bande)…")
+        profiles.triggered.connect(lambda: self.mission.show_antenna_profiles())
         self._build_surveillance_menu()
         self._build_stimulation_menu()
         self._build_help_menu()

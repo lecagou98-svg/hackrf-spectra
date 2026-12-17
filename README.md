@@ -355,6 +355,17 @@ du Flipper Zero, et alerte (bip, bandeau rouge, barre d'état) à la première a
 émetteur hors liste blanche et absent de l'empreinte de référence de la pièce. Voir
 [docs/chronologie-pieces.md](docs/chronologie-pieces.md).
 
+### Contrôle précédent, profils d'antenne, liste de contrôle
+
+- **Contrôle précédent** : le panneau Mission retrouve la mission précédente du même client
+  (même dossier « Missions ») et dit, pièce par pièce, quels signaux et appareils sont nouveaux.
+- **Profils d'antenne** (menu Matériel) : gain par bande, saisi ou étalonné à partir de deux
+  relevés ; la référence faite avec une autre antenne est corrigée.
+- **Liste de contrôle** : étapes de la fiche OSE par pièce, cochées seules quand un fichier le
+  prouve, avancement de la mission.
+
+Voir [docs/suivi-client.md](docs/suivi-client.md).
+
 ## Licence
 
 GPL-3.0-or-later (voir `LICENSE`). libhackrf est distribuée sous GPL-2.0-or-later.

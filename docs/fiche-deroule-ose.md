@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 13, décembre 2026, pour HackRF Spectra v0.15.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 14, décembre 2026, pour HackRF Spectra v0.16.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -1109,13 +1109,15 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | `correlations.csv` | racine | Tableur : Date et heure ; Zone ; Fréquence (MHz) ; Mode ; Son joué ; verdict, corrélation, retard (s) et probabilité pour le son puis pour le niveau radio | **Rapport** : preuve qu'un émetteur retransmet le son de la pièce (section 9.8) |
 | `intermittents_<zone>_<date>.csv` | racine | Tableur : paramètres de l'observation, puis Fréquence ; Classement ; Occupation (%) ; Rafales ; durées et intervalle des rafales ; Crête ; Largeur ; Première ; Dernière | **Rapport** : émetteurs vus par rafales pendant une longue observation (section 9.8) |
 | `surveillance.csv` | racine | Tableur : Début ; Fin ; Type (Début de surveillance, Référence, Contrôle, Fin de surveillance) ; Zone ; Relevé ; Signaux ; Nouveaux / suspects ; Remarque | **Rapport** de la surveillance automatique (section 12) : une ligne par balayage, erreurs comprises |
+| `comparaison-controle-precedent.csv` | racine | Tableur : Pièce ; Catégorie ; Statut ; Élément ; Avant ; Maintenant ; Écart ; Commentaire | **Rapport** : ce qui a changé depuis le contrôle précédent chez ce client (section 13.1) |
+| `liste-controle.csv` | racine | Tableur : Pièce ; Étape ; État ; Automatique ; Preuve ou note ; Coché le | **Rapport** : étapes faites par pièce (section 13.3) |
 | `paquet-intelliris_…` | racine | Manifeste (relevés et détections), PNG et CSV de crête des relevés | Import dans Intelliris (étape 10 du déroulé) |
 
-**Au contrôle suivant chez le même client.** Gardez le dossier de mission. Dans la nouvelle
-mission : « Reprendre la liste d'une autre mission… » pour la liste blanche, et
-« Autre référence (hors site, mission précédente)… » avec le CSV de l'empreinte de la même
-pièce pour voir en rouge ce qui est apparu depuis. Mêmes antenne, gains et plans de balayage
-que la fois précédente.
+**Au contrôle suivant chez le même client.** Gardez le dossier de mission, et créez la
+nouvelle mission **dans le même dossier « Missions »** : le logiciel retrouve seul le contrôle
+précédent (section 13.1). « Reprendre la liste d'une autre mission… » pour la liste blanche.
+Mêmes gains et plans de balayage que la fois précédente ; si l'antenne change, renseignez les
+profils d'antenne (section 13.2).
 
 **Dans Intelliris.** Le paquet contient les relevés (PNG et CSV de crête) et les détections
 Wi-Fi, Bluetooth et Sub-GHz (appareils de l'inventaire, télécommandes du Flipper) ; les
@@ -1250,6 +1252,53 @@ Ce que fait le logiciel, sans aucune fenêtre d'erreur :
   l'antenne et le HackRF. Référence et contrôles toujours avec la même configuration.
 
 Détails et sources : `docs/surveillance-automatique.md`.
+
+---
+
+## 13. Contrôle précédent, profils d'antenne et liste de contrôle
+
+### 13.1 Comparer avec le contrôle précédent chez le même client
+
+1. Panneau Mission, section « Contrôle précédent chez ce client » : vérifiez « Client / site »
+   (même nom que la dernière fois ; majuscules et accents ignorés). La ligne dessous dit quel
+   contrôle a été trouvé. Sinon : « Choisir… » et le `mission.json` du contrôle précédent.
+2. Après chaque relevé, le résumé de la pièce s'affiche sous « Démarrer le relevé » :
+   signaux RF et appareils Wi-Fi / Bluetooth **nouveaux depuis le contrôle précédent**.
+3. « Référence : relevé du contrôle précédent pour cette zone » : la courbe verte devient le
+   balayage final de la même pièce la dernière fois ; le rouge montre ce qui est apparu depuis.
+4. En fin de mission : « Comparer au contrôle précédent » : tableau par pièce (rouge =
+   nouveau, orange = réglages ou antennes différents, gris = disparu), écrit dans
+   `comparaison-controle-precedent.csv`.
+
+Nouveau ne veut pas dire micro : nouvelle box, nouveau voisin, téléphone oublié… à vérifier
+comme un signal rouge (sections 6 et 7).
+
+### 13.2 Profils d'antenne
+
+Menu « Matériel > Profils d'antenne (gain par bande)… » ou bouton « Profils… » à côté de
+« Antenne ». Une bande par ligne, en MHz : `2400-2500 3`. Prenez **une seule convention** : soit
+les dBi du constructeur pour toutes, soit la télescopique = 0 dB et les autres par rapport à elle.
+
+Étalonner une antenne sans fiche (une fois, au bureau) :
+
+1. Mode balayage, plage large (par exemple 80–2700 MHz), mêmes gains pour les deux relevés.
+2. Relevé avec l'antenne de référence (télescopique), puis, au même endroit, relevé avec
+   l'antenne à étalonner (bon nom dans « Antenne »).
+3. Fenêtre « Profils d'antenne » : choisissez les deux relevés, « Calculer les gains », puis
+   « Ajouter ces bandes au profil affiché ». Précision : quelques dB.
+
+Ensuite, si la référence a été faite avec une autre antenne que celle choisie, la courbe verte
+est corrigée d'office ; sans profil, « Comparaison faussée » s'affiche en rouge.
+
+### 13.3 Liste de contrôle par pièce
+
+Onglet « Liste de contrôle » (à côté de Mission OSE). Chaque pièce a ses 10 étapes (préparation,
+empreinte, liste blanche, contrôle, inventaire Wi-Fi / Bluetooth, Flipper, provocation, fouille
+physique, signaux nouveaux traités, final). Celles marquées « (auto) » se cochent seules d'après
+les fichiers de la mission ; les autres : double-clic, ou « Fait » / « Sans objet » / « Note… ».
+Le titre de l'onglet donne l'avancement (%). « Écrire liste-controle.csv » pour le rapport.
+
+Détails : `docs/suivi-client.md`.
 
 ---
 
