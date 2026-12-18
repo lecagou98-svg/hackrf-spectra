@@ -66,6 +66,9 @@ def _fmt_duration(s: float) -> str:
     return f"{s * 1e6:.0f} µs"
 
 
+KIT_COLOR = QtGui.QColor(255, 0, 255, 110)   # objet test déclaré (magenta, comme la cascade)
+
+
 class SweepPanel(QtCore.QObject):
     """Regroupe les réglages (``controls``) et l'affichage (``central``) du mode balayage."""
 
@@ -87,6 +90,8 @@ class SweepPanel(QtCore.QObject):
         # Liste blanche et marge de comparaison (fournies par le panneau Mission).
         self.whitelist: list[WhitelistEntry] = []
         self.margin_db = DEFAULT_MARGIN_DB
+        # Objet test déclaré dont la plage recouvre un signal (branché par la fenêtre principale).
+        self.kit_match: Callable[[float, float], Optional[str]] = lambda _f, _w: None
         # Destinataires des tranches de 5 MHz (fil de traitement) : enregistrement CSV, relevé de mission.
         self._sinks: tuple[Callable, ...] = ()
         # Vrai pendant un relevé de mission : la liste n'est pas vidée quand la plage change.
@@ -508,6 +513,12 @@ class SweepPanel(QtCore.QObject):
             found = self.signal_resemblances(s)
             values = values[:SIGNATURE_COL] + (best_label(found),) + values[SIGNATURE_COL + 1:]
             color = ROW_COLORS.get(status)
+            kit = self.kit_match(s.freq_hz, s.width_hz)
+            if kit:
+                values = values[:SIGNATURE_COL] + (f"★ Objet test : {kit}"
+                                                   + (f" · {values[SIGNATURE_COL]}" if values[SIGNATURE_COL] else ""),) \
+                    + values[SIGNATURE_COL + 1:]
+                color = KIT_COLOR
             if status != LEGITIME and phone_free and uplink_band(s.freq_hz) is not None:
                 values = values[:STATUS_COL] + ("⚠ TÉLÉPHONE en émission (pièce sans téléphone)"
                                                 + (f" · {values[STATUS_COL]}" if values[STATUS_COL] else ""),) \

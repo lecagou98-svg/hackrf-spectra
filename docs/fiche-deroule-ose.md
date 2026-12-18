@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 20, décembre 2026, pour HackRF Spectra v0.22.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 21, décembre 2026, pour HackRF Spectra v0.23.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -1489,6 +1489,8 @@ Avant tout essai :
 - [ ] Pour les appareils qui se connectent à un réseau (câble O.MG en mode client, Key Croc,
       Screen Crab) : un **point d'accès d'essai à vous** (partage de connexion du téléphone,
       nommé par exemple `OSE-TEST`), jamais le Wi-Fi du client.
+- [ ] Objets test déclarés dans **Matériel > Objets test du kit** (14.10) : ils ressortiront en
+      magenta sur la cascade une fois repérés.
 - [ ] Un collègue cache l'objet ; vous ne savez pas où. Notez l'heure de début.
 - [ ] Ces objets sont des outils d'attaque. Selon l'ANSSI, détenir un appareil listé à l'annexe de
       l'arrêté du 4 juillet 2012 demande une autorisation (art. 226-3 et R.226-3 du Code pénal).
@@ -1758,6 +1760,36 @@ on écoute la pièce) ou le **traceur cellulaire** (il envoie sa position de tem
 Le test de corrélation acoustique ne marche pas sur un téléphone en appel : la voix est
 numérique et l'émission ne suit pas le son (6.3). C'est l'alerte « téléphone » et le niveau
 qui le trouvent.
+
+### 14.10 Faire ressortir les objets test sur la cascade
+
+But : voir d'un coup d'œil, pendant l'essai, que l'objet apporté est repéré, sans le confondre
+avec le reste du spectre. Marquage **visuel seulement** : comparaison, liste blanche et alertes
+ne changent pas.
+
+1. **Avant le balayage**, objet allumé : **Matériel > Objets test du kit (déclarer avant le
+   balayage)…**. Une ligne par objet :
+   - balise ESP32 / M5StickC : « Modèle du kit > Balise OSE-TEST » (identifiant `OSE-TEST`,
+     reconnu dans le nom Wi-Fi ou BLE) ;
+   - Tile, caméra Tapo : faites un scan (M5StickC ou Pineapple), puis **« Depuis
+     l'inventaire… »** et choisissez l'appareil : son adresse MAC est retenue ;
+   - talkies PMR446, télécommande : « Modèle du kit » (446,1 MHz ; 433,92 ou 868,35 MHz,
+     200 kHz), ou **« Signal sélectionné (HackRF) »** après l'avoir choisi dans la liste ;
+   - télécommande décodée au Flipper : identifiant = nom du protocole ou numéro (`Sn:0x…`).
+2. Repéré = signal HackRF dans la plage déclarée, ou adresse / nom vu par le M5StickC (en
+   direct), le Pineapple ou un import de moins de 10 min, ou décodage Flipper de moins de 10 min.
+3. À l'écran : bande **magenta** clignotante sur le spectre et la cascade, étiquette ★ en haut de
+   la cascade, **bandeau « OBJET TEST REPÉRÉ » sous la cascade** (source, fréquence, niveau) ;
+   en mode balayage, la ligne du signal passe en magenta dans la liste (« ★ Objet test »).
+   Pour un objet Wi-Fi, la bande couvre son canal (20 MHz) ; en BLE sans canal connu, les
+   trois canaux d'annonce (2402, 2426, 2480 MHz).
+4. Clignotement ou couleur fixe : case dans la même fenêtre. Tout couper : **Affichage > Faire
+   ressortir les objets test repérés**.
+
+Limites : une plage déclarée par fréquence marque **tout** signal qui y tombe (talkie du voisin
+compris) ; un canal Wi-Fi est partagé, donc la liste HackRF ne marque que les objets déclarés
+par fréquence. Retirez les objets test, ou décochez-les, **avant le contrôle réel** : un objet
+oublié reste un émetteur comme un autre dans le rapport.
 
 Ce que ces essais montrent : les implants Wi-Fi sont repérables **tant qu'ils émettent**. En mode
 client, leur trace est faible (salves sur un canal déjà occupé). Les implants qui stockent sans

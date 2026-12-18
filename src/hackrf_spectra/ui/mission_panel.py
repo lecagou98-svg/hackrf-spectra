@@ -1070,7 +1070,23 @@ class MissionPanel(QtCore.QObject):
     def _open_m5stick(self) -> None:
         if self.mission is None:
             return
-        self.m5stick_dialog().exec()
+        dialog = self.m5stick_dialog()
+        self._m5stick_live = dialog
+        try:
+            dialog.exec()
+        finally:
+            self._m5stick_live = None
+
+    def live_observations(self) -> list:
+        """Appareils vus en direct par le scanner M5StickC (avant leur import à l'arrêt)."""
+        dialog = getattr(self, "_m5stick_live", None)
+        rec = getattr(dialog, "receiver", None) if dialog is not None else None
+        if rec is None:
+            return []
+        out = rec.observations()
+        for o in out:
+            o.source = o.source or "M5StickC en direct"
+        return out
 
     NO_MISSION_TEXT = ("Ouvrez ou créez d'abord une mission : panneau « Mission OSE » à droite, boutons "
                        "« Nouvelle mission… » ou « Ouvrir une mission… ».")
