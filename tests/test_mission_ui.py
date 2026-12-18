@@ -73,13 +73,15 @@ def test_full_mission_workflow(win, tmp_path):
     assert win.start()
     _pump(win, 1)
     p.type_box.setCurrentIndex(p.type_box.findData("REFERENCE"))
-    p.ext_amp_check.setChecked(True)
+    p.ext_amp_check.setChecked(True)  # mode LNA externe : gain IF interne baissé de 16 dB
+    assert win.lna_spin.value() == 0
     assert p.start_survey() == ""
     assert p.record_button.isChecked() and not p.zone_box.isEnabled()
     assert _pump(win, 3) == 3
     ref = p.finish_survey()
     assert ref is not None and ref.type == "REFERENCE" and ref.balayages >= 3
-    assert "_L16-G20-A0-E20_REF_" in ref.name and ref.reglages["ampliExterneDb"] == 20
+    assert "_L0-G20-A0-E20_REF_" in ref.name and ref.reglages["ampliExterneDb"] == 20
+    assert ref.reglages["lnaExterneGainDb"] == 20 and ref.reglages["niveauxRamenesAntenne"]
     assert (m.surveys_dir / ref.image).read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
     assert (m.surveys_dir / ref.donnees).stat().st_size > 0 and (m.surveys_dir / ref.brut).stat().st_size > 0
     assert any(abs(s["frequenceHz"] - 2437e6) < 0.3e6 for s in ref.signaux)
