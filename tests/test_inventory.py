@@ -325,7 +325,13 @@ def test_detections_from_inventory_and_flipper(tmp_path):
     assert nice["observations"] == 2 and nice["technologie"] == "SUBGHZ" and nice["frequenceHz"] == 433_920_000
     assert nice["premierVu"] == "2026-12-14T09:40:00+01:00" and nice["dernierVu"] == "2026-12-14T09:41:00+01:00"
     assert "Cnt:19FA" in nice["commentaire"] and nice["statut"] == "INCONNU"
+    assert "code tournant" in nice["commentaire"]   # identification du type (réception seule)
     assert ("Bureau", "Princeton 24bit Key:00ABCD") in by and ("Couloir", "Princeton 24bit Key:00ABCD") in by
+    assert "code fixe" in by[("Bureau", "Princeton 24bit Key:00ABCD")]["commentaire"]
+    # Liste blanche par nom de protocole : la télécommande du client devient LEGITIME.
+    m.add_device_whitelist(DeviceWhitelistEntry(None, "Nice FloR-S 52bit", "Portail du client"))
+    nice2 = {(d["zone"], d["identifiant"]): d for d in m.detections()}[("Bureau", "Nice FloR-S 52bit Sn:1DC6387")]
+    assert nice2["statut"] == "LEGITIME" and "Portail du client" in nice2["commentaire"]
     # Le légitime passe après les inconnus de la même zone.
     bureau = [d for d in det if d["zone"] == "Bureau"]
     assert bureau[-1]["statut"] == "LEGITIME"
