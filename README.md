@@ -385,6 +385,14 @@ test (Pineapple, câble O.MG, Key Croc, Screen Crab) et un kit bon marché (ESP3
 sa programmation, Tile Mate, caméra Tapo C100, talkies PMR446 en VOX, vieux téléphone 4G) : fiche
 OSE, section 14.
 
+### Test de bruit du PC
+
+Menu « Matériel > Test de bruit du PC (réception seule)… ». Le même balayage 1–6000 MHz est
+mesuré dans plusieurs conditions (référence sur batterie, secteur, processeur chargé par le
+logiciel, HackRF près du PC, accessoires branchés, témoin sans antenne, référence de contrôle) ;
+écart à la référence, raies du PC, remontée du plancher par bande, verdict et conseils, export
+CSV + image. Voir [docs/test-bruit-pc.md](docs/test-bruit-pc.md) et la fiche OSE, section 13.5.
+
 ## Licence
 
 GPL-3.0-or-later (voir `LICENSE`). libhackrf est distribuée sous GPL-2.0-or-later.

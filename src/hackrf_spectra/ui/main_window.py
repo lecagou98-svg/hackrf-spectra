@@ -85,6 +85,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.listener: Optional[Listener] = None
         self.locator = None   # fenêtre « Mode localisation », créée à la première ouverture
         self.antenna_test = None   # fenêtre « Test d'antennes », créée à la première ouverture
+        self.pc_noise = None       # fenêtre « Test de bruit du PC », créée à la première ouverture
         self._level_t = 0.0
         self._audio_error = ""
         self._last_channel = None
@@ -398,6 +399,8 @@ class MainWindow(QtWidgets.QMainWindow):
         profiles.triggered.connect(lambda: self.mission.show_antenna_profiles())
         test = self.hardware_menu.addAction("Test d'antennes (bandes couvertes)…")
         test.triggered.connect(self.open_antenna_test)
+        noise = self.hardware_menu.addAction("Test de bruit du PC (réception seule)…")
+        noise.triggered.connect(self.open_pc_noise)
         self._build_surveillance_menu()
         self._build_stimulation_menu()
         self._build_help_menu()
@@ -469,6 +472,33 @@ class MainWindow(QtWidgets.QMainWindow):
             return "Balayage réglé, mais la réception n'a pas démarré : vérifiez le HackRF puis cliquez sur Démarrer."
         return (f"Balayage {SWEEP_LOW_MHZ}–{SWEEP_HIGH_MHZ} MHz lancé. Gardez les mêmes gains pour toutes les "
                 "antennes ; mesurez d'abord le témoin sans antenne.")
+
+    def open_pc_noise(self):
+        """Fenêtre non modale alimentée par le balayage (voir ``_refresh_sweep``)."""
+        if self.pc_noise is None:
+            from .pc_noise_window import PcNoiseWindow
+
+            self.pc_noise = PcNoiseWindow(
+                self, gains_getter=lambda: vars(self.sweep_gains()).copy(),
+                prepare_sweep=self._prepare_pc_noise_sweep,
+                folder_getter=lambda: self._mission_info()[0])
+            self.pc_noise.tune_requested.connect(self._on_sweep_tune)
+        self.pc_noise.show()
+        self.pc_noise.raise_()
+        self.pc_noise.activateWindow()
+        return self.pc_noise
+
+    def _prepare_pc_noise_sweep(self) -> str:
+        from .pc_noise_window import SWEEP_BIN_HZ, SWEEP_HIGH_MHZ, SWEEP_LOW_MHZ
+
+        self.mode_box.setCurrentText(MODE_SWEEP)
+        self.sweep.set_range(SWEEP_LOW_MHZ, SWEEP_HIGH_MHZ, SWEEP_BIN_HZ)
+        if not self.running:
+            self.start_button.setChecked(True)
+        if not self.running:
+            return "Balayage réglé, mais la réception n'a pas démarré : vérifiez le HackRF puis cliquez sur Démarrer."
+        return (f"Balayage {SWEEP_LOW_MHZ}–{SWEEP_HIGH_MHZ} MHz lancé. Gardez les mêmes gains pour toutes les "
+                "conditions ; mesurez d'abord la référence.")
 
     def _locator_hint(self) -> str:
         if self.sweep_mode:
@@ -1171,6 +1201,8 @@ class MainWindow(QtWidgets.QMainWindow):
                                    floor=self.sweep._floor)
             if self.antenna_test is not None and self.antenna_test.measuring:
                 self.antenna_test.feed(freqs, frame.peak, frame.mean, frame.new_sweeps)
+            if self.pc_noise is not None and self.pc_noise.measuring:
+                self.pc_noise.feed(freqs, frame.peak, frame.mean, frame.new_sweeps)
         self._count_frame(lambda: f"{frame.total_sweeps} balayages ({frame.sweeps_per_second:.1f}/s)")
 
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
@@ -1186,6 +1218,8 @@ class MainWindow(QtWidgets.QMainWindow):
             self.correlation.shutdown()
         if self.antenna_test is not None:
             self.antenna_test.shutdown()
+        if self.pc_noise is not None:
+            self.pc_noise.shutdown()
         self.intermittent.shutdown()
         self.timeline.shutdown()
         self.sweep.shutdown()

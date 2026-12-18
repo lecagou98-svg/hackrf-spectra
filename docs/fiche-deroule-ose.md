@@ -45,6 +45,8 @@ Trois règles à garder en tête :
       WiGLE, selon la mission (section 9). Câbles USB de données.
       Pineapple : câble USB-C, hub alimenté si besoin, mot de passe connu (section 9.1).
 - [ ] Antennes testées et profils à jour (section 13.4, une fois par antenne et après un choc).
+- [ ] Bruit du PC mesuré et raies du PC notées (section 13.5, une fois par PC, par chargeur et
+      après l'ajout d'un accessoire).
 - [ ] Autorisation écrite du client présente au dossier.
 
 ---
@@ -70,7 +72,8 @@ plan** : elle garde la même largeur de case que la référence. Les préréglag
 de case) servent à jeter un coup d'œil hors relevé.
 
 Pendant les relevés, mettez **le PC lui aussi en mode avion** (Wi-Fi et Bluetooth coupés) et
-éloignez l'antenne du PC avec le câble USB : le PC émet et produit du bruit.
+éloignez l'antenne du PC avec le câble USB : le PC émet et produit du bruit. Le test de la
+section 13.5 dit, pour votre PC, ce qu'il faut éviter (secteur, HackRF trop près, accessoires).
 
 ---
 
@@ -1348,7 +1351,7 @@ Détails, limites et sources : `docs/mode-discret.md`.
 
 ---
 
-## 13. Contrôle précédent, profils d'antenne et liste de contrôle
+## 13. Contrôle précédent, profils d'antenne, liste de contrôle et tests du matériel
 
 ### 13.1 Comparer avec le contrôle précédent chez le même client
 
@@ -1425,6 +1428,49 @@ et les réflexions). Une bande grise (par exemple Wi-Fi 5 GHz haut sans box à p
 inconnue : refaites le test ailleurs ou faites émettre un appareil à vous dans la bande libre
 (section 9.7, signal de test reçu au HackRF ou au Flipper). Refaites le test après un choc,
 un connecteur desserré ou un niveau anormalement bas en mission. Détails : `docs/test-antennes.md`.
+
+### 13.5 Test de bruit du PC (au bureau, à la réception d'un PC, avant la première mission)
+
+But : savoir si **le portable pollue les bandes surveillées** (horloges, chargeur, USB 3,
+écran) et dans quelles conditions. Une raie du PC peut masquer un micro faible ou passer pour un
+émetteur. Aucun fabricant ne publie cette mesure. Réception seule : rien n'est émis.
+
+1. Endroit calme (toujours le même), **PC en mode avion** (Wi-Fi et Bluetooth coupés : sinon on
+   mesure ses émissions), antenne télescopique déployée, HackRF sur un câble USB de 1 à 2 m.
+   Menu « Matériel > Test de bruit du PC (réception seule)… ».
+2. « Préparer le balayage 1–6000 MHz » (cases de 1 MHz, réception lancée). **Gains de mission**
+   (LNA 24, VGA 30, ampli coupé), inchangés pendant tout l'essai.
+3. Mesurez les conditions dans l'ordre de la liste (30 s chacune, la consigne s'affiche sous la
+   liste et la condition suivante est proposée à la fin de chaque mesure) :
+   - **Référence** : HackRF à 1–2 m, PC sur batterie, chargeur débranché, au repos ;
+   - **PC sur secteur** : chargeur de mission branché (ou la station EcoFlow) ;
+   - **Processeur chargé** : la case « Charger le processeur pendant la mesure » est cochée
+     d'office ; le logiciel fait calculer le PC pendant 30 s puis s'arrête ;
+   - **HackRF près du PC** : posé contre le portable ;
+   - **Accessoires branchés** : Flipper, M5StickC, Pineapple, hub…, HackRF à distance ;
+   - **Sans antenne (témoin)** : antenne retirée, HackRF près du PC. Ce qui monte encore entre
+     par le câble USB ou le boîtier ;
+   - **Référence (contrôle)** : la configuration de la référence, refaite à la fin. Elle mesure
+     la variation naturelle du site (relais 4G, TNT) ; les seuils sont relevés d'autant.
+   L'alimentation détectée (batterie ou secteur) est affichée et notée dans chaque mesure.
+4. Lisez les résultats :
+   - **courbe** : écart de chaque condition à la référence (moyenne sur 30 s), ligne rouge à +6 dB ;
+   - onglet **Par bande** : **Propre** (vert), **Léger** (jaune : plancher remonté de 2 à 6 dB ou
+     raie de moins de 10 dB), **Gênant** (rouge : plancher remonté de 6 dB ou plus, ou raie de
+     10 dB ou plus) ;
+   - onglet **Raies du PC** : fréquence, condition, dépassement, bande, et « Vue aussi dans » (une
+     raie présente dans plusieurs conditions est presque sûrement du PC) ;
+   - le **verdict** en bas, avec un conseil par condition gênante (rester sur batterie, éloigner
+     le HackRF, débrancher les accessoires, éviter les traitements lourds).
+5. « Exporter (CSV + image) » : dossier `tests-bruit-pc/` de la mission ouverte (sinon au choix).
+   **Notez les raies du PC dans la fiche de mission** : un signal à ces fréquences, de même
+   niveau, vient de votre matériel tant que la condition qui le produit est présente.
+
+Achat d'un PC : faites ce test dans les 14 jours (droit de rétractation d'un achat de
+particulier ; un achat professionnel n'y donne pas droit d'office). Limites : la mesure porte sur
+le bruit permanent ; un bruit qui ne dure que quelques secondes (écriture sur le disque, mise en
+veille) peut échapper à la moyenne. Une raie de moins de 6 dB n'est pas signalée. Détails :
+`docs/test-bruit-pc.md`.
 
 ---
 
