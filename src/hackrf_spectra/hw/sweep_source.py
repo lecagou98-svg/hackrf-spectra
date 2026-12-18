@@ -18,6 +18,7 @@ import numpy as np
 from ..dsp.sweep import (BYTES_PER_BLOCK, NOMINAL_STEP_SECONDS, SAMPLES_PER_BLOCK, SEGMENT_HZ,
                          SWEEP_OFFSET_HZ, SWEEP_SAMPLE_RATE, TUNE_STEP_MHZ, SweepAssembler, SweepFrame,
                          SweepPlan, analysis_frames, make_block)
+from .external_lna import ExternalLna
 from .hackrf import DeviceInfo, HackRF, HackRFError
 from .source import SimulatedEmitter, default_emitters
 
@@ -52,6 +53,8 @@ class SweepSource:
         # True = rallumer l'écran du PortaPack et la LED USB après un mode discret.
         self.lights: Optional[bool] = None
         self.lights_error = ""
+        # LNA externe en amont : son gain est retranché des niveaux (voir external_lna.py).
+        self.external_lna: Optional[ExternalLna] = None
 
     # -- à fournir par les sous-classes ---------------------------------------
     def _start_device(self) -> None: ...
@@ -104,6 +107,7 @@ class SweepSource:
             raise ValueError("aucun plan de balayage")
         self.assembler = SweepAssembler(self.plan)
         self.assembler.on_segments = self._forward_segments
+        self._apply_lna()
         self._queue = queue.Queue(maxsize=QUEUE_TRANSFERS)
         self._running.set()
         self._worker = threading.Thread(target=self._work, name="sweep-dsp", daemon=True)
@@ -114,6 +118,20 @@ class SweepSource:
             self._running.clear()
             self._worker.join(timeout=2)
             raise
+
+    def set_external_lna(self, lna: Optional[ExternalLna]) -> None:
+        self.external_lna = lna
+        self._apply_lna()
+
+    def _apply_lna(self) -> None:
+        asm, lna = self.assembler, self.external_lna
+        if asm is not None:
+            asm.set_level_offset(lna.offsets(asm.freqs) if lna is not None else None)
+
+    def level_offset(self) -> Optional[np.ndarray]:
+        """Écart retranché aux niveaux (gain du LNA externe), par case ; None si aucun."""
+        asm = self.assembler
+        return asm.level_offset if asm is not None else None
 
     def _forward_segments(self, ts, f, lo, hi) -> None:
         cb = self.on_segments
@@ -213,7 +231,11 @@ class SimulatedSweepSource(SweepSource):
         tt = t + np.arange(n) / fs
         sigma = 10 ** (self.noise_dbfs / 20) / np.sqrt(2)
         x = (self._rng.standard_normal(n) + 1j * self._rng.standard_normal(n)) * sigma
-        gain = 10 ** ((self.gains.lna_db - 16 + self.gains.vga_db - 20 + (11 if self.gains.amp else 0)) / 20)
+        gain_db = self.gains.lna_db - 16 + self.gains.vga_db - 20 + (11 if self.gains.amp else 0)
+        lna = self.external_lna
+        if lna is not None and lna.enabled:  # LNA externe simulé : branché dès que le mode est coché
+            gain_db += lna.gain_db
+        gain = 10 ** (gain_db / 20)
         for e in self.emitters:
             off = e.freq_hz - center
             if abs(off) >= fs / 2:

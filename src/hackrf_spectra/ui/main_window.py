@@ -12,6 +12,9 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from .. import __version__, edition, portable
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
 from ..fiche import fiche_path
+from ..hw.external_lna import (DEFAULT_GAIN_DB as LNA_DEFAULT_GAIN_DB, MAX_GAIN_DB as LNA_MAX_GAIN_DB,
+                               MIN_GAIN_DB as LNA_MIN_GAIN_DB, TX_BLOCKED as LNA_TX_BLOCKED, ExternalLna,
+                               internal_gains_with_lna)
 from ..hw.capture_file import CaptureFileError, CaptureFileSource, open_capture
 from ..hw.audio import AudioFifo, AudioOutput, AudioUnavailable
 from ..hw.hackrf import FREQ_MAX_HZ, FREQ_MIN_HZ, HackRFError
@@ -89,6 +92,9 @@ class MainWindow(QtWidgets.QMainWindow):
         self._level_t = 0.0
         self._audio_error = ""
         self._last_channel = None
+        # Mode amplificateur faible bruit : LNA externe en amont du HackRF (voir hw/external_lna.py).
+        self.ext_lna = ExternalLna()
+        self._if_gain_before_lna: Optional[int] = None
 
         self.view = SpectrumView()
         self.view.tune_requested.connect(self._on_tune_requested)
@@ -117,6 +123,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_timeline_dock()
         self._build_intermittent_dock()
         self._build_checklist_dock()
+        self.mission.external_lna = self.ext_lna
+        self.mission.ext_amp_check.toggled.connect(self.ext_lna_check.setChecked)
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -176,6 +184,29 @@ class MainWindow(QtWidgets.QMainWindow):
         self.amp_check = QtWidgets.QCheckBox("Ampli RF (+11 dB)")
         self.amp_check.setToolTip("À éviter près d'émetteurs puissants : risque de saturation.")
         form.addRow(self.amp_check)
+        self.ext_lna_check = QtWidgets.QCheckBox("LNA externe en amont (mode faible bruit)")
+        self.ext_lna_check.setToolTip(
+            "Cochez quand un amplificateur faible bruit est branché entre l'antenne et le HackRF. Son gain est "
+            "déduit des niveaux affichés, enregistrés et comparés (niveaux ramenés à l'antenne). À l'activation, "
+            "l'ampli RF interne est coupé et le gain LNA (IF) baissé. Le HackRF n'émet pas dans ce mode.")
+        form.addRow(self.ext_lna_check)
+        self.ext_lna_gain = QtWidgets.QDoubleSpinBox()
+        self.ext_lna_gain.setRange(LNA_MIN_GAIN_DB, LNA_MAX_GAIN_DB)
+        self.ext_lna_gain.setDecimals(1)
+        self.ext_lna_gain.setSingleStep(1.0)
+        self.ext_lna_gain.setValue(LNA_DEFAULT_GAIN_DB)
+        self.ext_lna_gain.setSuffix(" dB")
+        self.ext_lna_gain.setToolTip("Gain annoncé du LNA (20 dB par défaut). Si vous l'avez mesuré bande par "
+                                     "bande, « Par bande… » (fiche OSE, section du LNA).")
+        self.ext_lna_bands_button = QtWidgets.QPushButton("Par bande…")
+        row = QtWidgets.QHBoxLayout()
+        row.addWidget(self.ext_lna_gain, 1)
+        row.addWidget(self.ext_lna_bands_button)
+        form.addRow("Gain du LNA externe", row)
+        self.ext_lna_label = QtWidgets.QLabel()
+        self.ext_lna_label.setWordWrap(True)
+        self.ext_lna_label.setStyleSheet("color: #ffb74d;")
+        form.addRow(self.ext_lna_label)
 
         self.mode_stack = QtWidgets.QStackedWidget()
         zoom_panel = QtWidgets.QWidget()
@@ -247,6 +278,10 @@ class MainWindow(QtWidgets.QMainWindow):
             w.valueChanged.connect(self._apply_tuner)
         self.rate_box.currentIndexChanged.connect(self._apply_tuner)
         self.amp_check.toggled.connect(self._apply_tuner)
+        self.amp_check.toggled.connect(lambda _on: self._update_lna_label())
+        self.ext_lna_check.toggled.connect(self.set_external_lna)
+        self.ext_lna_gain.valueChanged.connect(lambda _v: self._apply_external_lna())
+        self.ext_lna_bands_button.clicked.connect(self._ask_lna_bands)
         for w in (self.fft_box, self.window_box):
             w.currentIndexChanged.connect(self._apply_display)
         self.avg_spin.valueChanged.connect(self._apply_display)
@@ -560,7 +595,7 @@ class MainWindow(QtWidgets.QMainWindow):
             self.stimulation = StimulationDialog(
                 self, mission_info=mission_info, is_running=lambda: self.running, set_running=set_running,
                 is_simulated=lambda: self.source_box.currentText() == SOURCE_SIMULATED,
-                settings=self._settings)
+                settings=self._settings, hackrf_tx_problem=self.hackrf_tx_problem)
         self.stimulation.tabs.setCurrentIndex(tab)
         self.stimulation.show()
         self.stimulation.raise_()
@@ -704,11 +739,14 @@ class MainWindow(QtWidgets.QMainWindow):
         self.smooth_spin.setValue(float(s.value("smoothing", 0.5)))
         self.wf_low.setValue(float(s.value("wf_low", -100.0)))
         self.wf_high.setValue(float(s.value("wf_high", -20.0)))
+        self.ext_lna.load(s)
+        self.ext_lna_gain.setValue(self.ext_lna.gain_db)
+        self._apply_external_lna()
         self.sweep.load_settings(s)
         self.listen.load_settings(s)
         self.mission.load_settings(s)
         self.mode_box.setCurrentText(s.value("mode", MODE_ZOOM))
-        # L'ampli RF n'est jamais réactivé automatiquement au démarrage.
+        # L'ampli RF et le mode LNA externe ne sont jamais réactivés automatiquement au démarrage.
 
     def _save_settings(self) -> None:
         s = self._settings
@@ -725,6 +763,7 @@ class MainWindow(QtWidgets.QMainWindow):
         s.setValue("wf_low", self.wf_low.value())
         s.setValue("wf_high", self.wf_high.value())
         s.setValue("mode", self.mode_box.currentText())
+        self.ext_lna.save(s)
         self.sweep.save_settings(s)
         self.listen.save_settings(s)
         self.mission.save_settings(s)
@@ -830,6 +869,7 @@ class MainWindow(QtWidgets.QMainWindow):
                 plan = self.sweep.plan()  # ValueError si la plage est invalide
                 src = self.sweep_source = self._sweep_source_factory(kind)
                 src.gains = self.sweep_gains()
+                src.external_lna = self.ext_lna
                 if self.discreet_hackrf:
                     src.lights = False
                 elif self._hackrf_dark:
@@ -1148,6 +1188,84 @@ class MainWindow(QtWidgets.QMainWindow):
                 self.start_button.blockSignals(False)
                 self.start_button.setText("Démarrer")
 
+    # -- mode amplificateur faible bruit (LNA externe) -------------------------
+    def set_external_lna(self, on: bool) -> None:
+        """Active ou coupe le mode LNA externe (case de « Gains » ou du panneau Mission)."""
+        if on == self.ext_lna.enabled:
+            self._sync_lna_checks(on)
+            return
+        if self.mission.recorder is not None:
+            # Changer de mode pendant un relevé mélangerait niveaux corrigés et non corrigés.
+            self._sync_lna_checks(self.ext_lna.enabled)
+            self.statusBar().showMessage("Relevé en cours : terminez-le avant de brancher ou débrancher le LNA.", 8000)
+            return
+        if on:
+            self._if_gain_before_lna = self.lna_spin.value()
+            new_if, amp, msg = internal_gains_with_lna(self.lna_spin.value(), self.amp_check.isChecked())
+            self.amp_check.setChecked(amp)
+            self.lna_spin.setValue(new_if)
+            if msg:
+                self.statusBar().showMessage(msg, 10000)
+        elif self._if_gain_before_lna is not None:
+            # Gain IF d'avant le LNA rétabli ; l'ampli RF interne, lui, reste coupé.
+            self.lna_spin.setValue(self._if_gain_before_lna)
+            self._if_gain_before_lna = None
+        self.ext_lna.enabled = on
+        self._sync_lna_checks(on)
+        self._apply_external_lna()
+
+    def _sync_lna_checks(self, on: bool) -> None:
+        for box in (self.ext_lna_check, self.mission.ext_amp_check):
+            if box.isChecked() != on:
+                box.blockSignals(True)
+                box.setChecked(on)
+                box.blockSignals(False)
+
+    def _apply_external_lna(self) -> None:
+        self.ext_lna.gain_db = float(self.ext_lna_gain.value())
+        gain = int(round(self.ext_lna.gain_db))
+        self.mission.ext_amp_check.setText(f"Ampli externe (LNA) {gain} dB branché")
+        suffix = " (LNA déduit)" if self.ext_lna.enabled else ""
+        self.view.set_unit("dBFS" + suffix)
+        self.sweep.view.set_unit("dB" + suffix)
+        if self.sweep_source is not None and hasattr(self.sweep_source, "set_external_lna"):
+            self.sweep_source.set_external_lna(self.ext_lna)
+        self.processor.reset_max_hold()
+        self._update_lna_label()
+        if self.mission.recorder is None and self.sweep.reference is not None:
+            self.mission._show_reference_warning()
+
+    def _update_lna_label(self) -> None:
+        if not self.ext_lna.enabled:
+            self.ext_lna_label.setText("")
+            return
+        limit = f"{self.ext_lna.max_antenna_dbm():.0f}".replace("-", "−")
+        text = (f"{self.ext_lna.describe()} : niveaux ramenés à l'antenne. Saturation plus rapide : "
+                f"le HackRF dépasse sa limite (−5 dBm) dès {limit} dBm à l'antenne. Éloignez l'antenne "
+                "des émetteurs proches (téléphone, box, borne Wi-Fi). Pas d'émission dans ce mode.")
+        if self.amp_check.isChecked():
+            text += " Ampli RF interne ET LNA externe : saturation très probable, coupez l'ampli interne."
+        self.ext_lna_label.setText(text)
+
+    def _ask_lna_bands(self) -> None:
+        text, ok = QtWidgets.QInputDialog.getMultiLineText(
+            self, "Gain du LNA externe par bande",
+            "Gain mesuré, une bande par ligne en MHz : « début-fin gain », par exemple « 50-1000 22 ».\n"
+            "Hors de ces bandes, le gain unique s'applique. Laisser vide pour n'utiliser que le gain unique.",
+            self.ext_lna.bands_text())
+        if not ok:
+            return
+        try:
+            self.ext_lna.set_bands_text(text)
+        except ValueError as exc:
+            QtWidgets.QMessageBox.warning(self, "LNA externe", str(exc))
+            return
+        self._apply_external_lna()
+
+    def hackrf_tx_problem(self) -> str:
+        """Raison d'interdire une émission du HackRF ("" si rien ne s'y oppose)."""
+        return LNA_TX_BLOCKED if self.ext_lna.enabled else ""
+
     # -- boucle d'affichage ----------------------------------------------------
     def refresh(self) -> None:
         if self.sweep_source is not None:
@@ -1161,14 +1279,25 @@ class MainWindow(QtWidgets.QMainWindow):
         settings = self.source.settings
         db = self.processor.process(iq)
         freqs = frequency_axis(settings.center_hz, settings.sample_rate, db.size)
+        held = self.processor.max_hold if self.processor.max_hold_enabled else None
+        offset = self.ext_lna.offsets(freqs)
+        if offset is not None:  # LNA externe : niveaux ramenés à l'antenne
+            db = db - offset
+            held = held - offset if held is not None else None
         self.view.set_axis(freqs)
-        self.view.update_spectrum(db, self.processor.max_hold if self.processor.max_hold_enabled else None)
+        self.view.update_spectrum(db, held)
         self.intermittent.feed(freqs, db, unit="dBFS")
 
         f, level = peak(freqs, db)
-        self.peak_status.setText(f"Pic : {f / 1e6:.4f} MHz, {level:.1f} dBFS")
+        lna = " (LNA déduit)" if offset is not None else ""
+        self.peak_status.setText(f"Pic : {f / 1e6:.4f} MHz, {level:.1f} dBFS{lna}")
         sat = saturation_ratio(iq)
-        self.sat_status.setText("SATURATION : baissez les gains" if sat > SATURATION_THRESHOLD else "")
+        if sat <= SATURATION_THRESHOLD:
+            self.sat_status.setText("")
+        elif offset is not None:
+            self.sat_status.setText("SATURATION avec le LNA externe : éloignez l'antenne ou débranchez le LNA")
+        else:
+            self.sat_status.setText("SATURATION : baissez les gains")
         self._refresh_listen()
 
         if isinstance(self.source, CaptureFileSource):
@@ -1193,9 +1322,17 @@ class MainWindow(QtWidgets.QMainWindow):
         if frame.new_sweeps and frame.peak is not None:
             i = int(np.nanargmax(frame.peak))
             freqs = self.sweep_source.assembler.freqs
-            self.peak_status.setText(f"Pic : {freqs[i] / 1e6:.4f} MHz, {frame.peak[i]:.1f} dB")
-            self.sat_status.setText("Niveau proche de la saturation : baissez les gains"
-                                    if frame.peak[i] > SWEEP_SATURATION_DB else "")
+            offset = self.sweep_source.level_offset() if hasattr(self.sweep_source, "level_offset") else None
+            lna = " (LNA déduit)" if offset is not None else ""
+            self.peak_status.setText(f"Pic : {freqs[i] / 1e6:.4f} MHz, {frame.peak[i]:.1f} dB{lna}")
+            # La saturation se juge sur le niveau que voit le HackRF, avant déduction du LNA.
+            raw = frame.peak + offset if offset is not None else frame.peak
+            if not np.nanmax(raw) > SWEEP_SATURATION_DB:
+                self.sat_status.setText("")
+            elif offset is not None:
+                self.sat_status.setText("Saturation proche avec le LNA externe : éloignez l'antenne ou débranchez le LNA")
+            else:
+                self.sat_status.setText("Niveau proche de la saturation : baissez les gains")
             self.intermittent.feed(freqs, frame.peak, unit="dB",
                                    threshold_db=self.sweep.effective_threshold(frame.new_sweeps),
                                    floor=self.sweep._floor)

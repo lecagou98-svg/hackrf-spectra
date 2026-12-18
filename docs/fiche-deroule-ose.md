@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 20, décembre 2026, pour HackRF Spectra v0.22.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 22, décembre 2026, pour HackRF Spectra v0.24.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -39,7 +39,8 @@ Trois règles à garder en tête :
 - [ ] Rubrique « Relevés spectraux » : **Télécharger la fiche de mission** (`fiche-mission-<dossier>.json`),
       copiée sur la clé chiffrée.
 - [ ] PortaPack chargé, câble USB, antennes : télescopique 40 MHz–6 GHz, 700–2700 MHz,
-      GSM/3G/4G, lame 2,4/5/5,8 GHz. Ampli externe 20 dB si vous l'utilisez.
+      GSM/3G/4G, lame 2,4/5/5,8 GHz, et celles livrées avec le HackRF une fois testées (13.7).
+      Amplificateur faible bruit (LNA) 20 dB et son câble USB si vous l'utilisez (13.6).
 - [ ] PC chargé, logiciel testé la veille (« Source : HackRF », « Démarrer »).
 - [ ] Flipper Zero (Debug ON, Bluetooth OFF), WiFi Pineapple, Coconut, M5StickC, téléphone avec
       WiGLE, selon la mission (section 9). Câbles USB de données.
@@ -59,7 +60,7 @@ Trois règles à garder en tête :
 | Gain LNA (IF) | **24 dB** | Validé en essai ; 8 dB rend les signaux faibles invisibles |
 | Gain VGA (bande de base) | **30 dB** | Validé en essai |
 | Ampli RF (+11 dB) | Coupé | À couper près d'émetteurs forts (box, relais) : risque de saturation |
-| Ampli externe 20 dB | Au choix, **le même pour la référence et le contrôle** | Cocher « Ampli externe 20 dB branché » s'il est en place |
+| LNA externe 20 dB | Au choix, **le même pour la référence et le contrôle** | Cocher « LNA externe en amont » (Gains) ou « Ampli externe (LNA) 20 dB branché » (Mission) s'il est en place : son gain est déduit des niveaux (13.6) |
 | Courbe | « Crête des balayages (salves) » | Garde le maximum de chaque balayage : une salve n'est pas perdue |
 | Persistance | « Infinie (crête) » pendant un relevé | Équivalent du PEAK du Looking Glass |
 | Largeur de case | **Réglée par les plans automatiques** : 25 kHz par fenêtre de 20 MHz, 250 kHz pour les blocs plus larges | Identique en référence et en contrôle ; le logiciel prévient si elle diffère |
@@ -1323,7 +1324,8 @@ Ce que fait le logiciel, sans aucune fenêtre d'erreur :
   mesurés) ≈ 60 h.
 - **Ampli** : il ne remplace pas la proximité. Il amplifie aussi le bruit et les signaux forts
   voisins (saturation, fausses alertes). Utile surtout pour compenser un long câble entre
-  l'antenne et le HackRF. Référence et contrôles toujours avec la même configuration.
+  l'antenne et le HackRF. Référence et contrôles toujours avec la même configuration. Le LNA
+  externe alimenté en USB se branche sur le hub alimenté ; mode d'emploi en 13.6.
 
 Détails et sources : `docs/surveillance-automatique.md`.
 
@@ -1471,6 +1473,103 @@ particulier ; un achat professionnel n'y donne pas droit d'office). Limites : la
 le bruit permanent ; un bruit qui ne dure que quelques secondes (écriture sur le disque, mise en
 veille) peut échapper à la moyenne. Une raie de moins de 6 dB n'est pas signalée. Détails :
 `docs/test-bruit-pc.md`.
+
+### 13.6 Amplificateur faible bruit externe (LNA 20 dB, 50 MHz–6 GHz, alimenté en USB)
+
+**Statut : possédé, pas encore essayé.** Faites la procédure d'essai ci-dessous au bureau avant
+de l'emporter en mission.
+
+**À quoi il sert.** Un LNA placé **juste après l'antenne** relève tous les signaux de 20 dB
+environ avant le HackRF. Le HackRF ajoute son propre bruit ; avec le LNA devant, ce bruit compte
+beaucoup moins : le **bruit de fond baisse** et des émetteurs faibles (micro à pile peu
+puissant, objet lointain, salve courte) sortent du bruit. Il ne remplace pas la proximité et il
+amplifie aussi les signaux forts.
+
+**Quand l'utiliser.**
+- Pièce calme (loin des relais, pas de box ni de borne Wi-Fi collée à l'antenne), quand le
+  bruit de fond masque les bandes surveillées.
+- Long câble entre l'antenne et le HackRF (antenne en hauteur, surveillance) : le LNA, placé
+  côté antenne, compense les pertes du câble.
+- **Pas** près d'émetteurs forts ni pendant la localisation finale à courte distance : risque
+  de saturation (voir plus bas). Pas pendant une émission (section 9.7) : le logiciel la refuse.
+
+**Branchement (HackRF débranché du PC pendant le montage).**
+1. Antenne → **entrée** du LNA (repère IN / RF IN) → **sortie** du LNA (OUT / RF OUT) → port
+   ANTENNA du HackRF, avec un câble SMA court ou un adaptateur SMA mâle-mâle. Sens inversé :
+   le LNA n'amplifie pas et atténue.
+2. Alimentation USB du LNA sur le **hub alimenté** ou une batterie, de préférence pas sur le
+   même port USB 3 que le HackRF (bruit de l'USB 3 vers 2,4 GHz, section 13.5).
+3. Ne laissez jamais le LNA éteint mais branché : sans dérivation, il **atténue** au lieu
+   d'amplifier. LNA éteint = retirez-le de la chaîne.
+4. L'alimentation d'antenne du HackRF (3,0–3,3 V, 50 mA au plus, commandée par logiciel) reste
+   **coupée** : HackRF Spectra ne l'active jamais ; ne l'activez pas depuis le PortaPack ou un
+   autre logiciel tant que le LNA est branché (il a sa propre alimentation USB).
+
+**Dans le logiciel.** Panneau « Réglages », section « Gains » : cochez **« LNA externe en amont
+(mode faible bruit) »** (même case que « Ampli externe (LNA) 20 dB branché » du panneau Mission).
+- Le gain du LNA (20 dB par défaut, réglable) est **déduit** des niveaux affichés, enregistrés,
+  comparés et exportés : les niveaux restent ceux de l'antenne, comparables à ceux d'un relevé
+  sans LNA. L'axe indique « (LNA déduit) ». Le relevé note `lnaExterneGainDb` et
+  `niveauxRamenesAntenne`, et le nom des fichiers prend `-E20`.
+- À l'activation, le logiciel **coupe l'ampli RF interne** et **baisse le gain LNA (IF) de
+  16 dB** (24 → 8 dB). Point de départ : remontez-le si les signaux restent faibles et
+  qu'aucune saturation n'apparaît. En décochant, le gain IF d'avant revient ; l'ampli RF
+  interne reste coupé.
+- **Saturation** : la limite d'entrée du HackRF est −5 dBm (au-delà, dommage permanent
+  possible, documentation Great Scott Gadgets). Avec 20 dB devant, elle est atteinte dès
+  **−25 dBm à l'antenne** : un téléphone qui émet à moins d'un mètre, une box ou une borne
+  Wi-Fi collée peuvent y arriver. Le logiciel juge la saturation sur le niveau brut, avant
+  déduction, et l'affiche (« SATURATION avec le LNA externe »). Dans ce cas : éloignez
+  l'antenne, puis débranchez le LNA.
+- **Référence et contrôle** : faites-les dans la même configuration. Le gain est déduit, mais
+  le bruit de fond diffère : avec le LNA, des signaux faibles apparaissent, que la référence sans
+  LNA n'avait pas. Le logiciel le signale dans l'avertissement « Comparaison faussée ».
+- Pas de changement de mode pendant un relevé (refusé). Le mode n'est **jamais réactivé seul**
+  au démarrage du logiciel, comme l'ampli RF interne.
+- « Par bande… » : saisissez le gain mesuré par bande (une ligne « début-fin gain » en MHz,
+  par exemple `50-1000 22`) ; hors de ces bandes, le gain unique s'applique.
+
+**Procédure d'essai (au bureau, une fois, puis après un choc).** Réception seule.
+1. Antenne télescopique, mode « Balayage large bande », plan « Fiche T6 » ou plage 70–6000 MHz
+   en cases de 1 MHz, gains fixes : LNA (IF) 8, VGA 20, ampli RF coupé. Mode LNA **décoché**
+   pendant tout l'essai (on veut les niveaux bruts).
+2. **Sans LNA** : antenne directement sur le HackRF, 30 s de balayage en « Crête des
+   balayages ». Notez le niveau de 4 ou 5 émetteurs stables répartis sur la bande (FM vers
+   100 MHz, TNT 470–694 MHz, relais 4G 800 MHz et 1800 MHz, Wi-Fi 2,4 GHz) et le bruit de
+   fond. Ou faites un relevé de mission « Essai sans LNA ».
+3. **Avec LNA** (alimenté, bon sens IN/OUT), même antenne, même position : même mesure.
+4. Écart par émetteur = gain réel du LNA à cette fréquence. Attendez-vous à un gain qui baisse
+   vers le haut de la bande (souvent nettement moins de 20 dB vers 5–6 GHz sur ces modules ;
+   à vérifier). Un écart nul ou négatif : sens inversé, LNA non alimenté ou défectueux.
+5. Reportez les gains mesurés dans « Par bande… » (par exemple `50-1000 22`, `1000-3000 18`,
+   `3000-6000 12`, avec VOS valeurs). Vérifiez enfin que le bruit de fond baisse avec le LNA
+   (sinon il n'apporte rien sur ce site) et qu'aucune raie nouvelle n'apparaît (oscillation ou
+   bruit de l'alimentation USB du LNA : changez de câble ou de port, ou mettez-le sur batterie).
+6. Option : refaites le test de bruit du PC (13.5) avec le LNA branché, pour voir si son
+   alimentation USB ajoute des raies.
+
+Détails : `docs/lna-externe.md`.
+
+### 13.7 Antennes livrées avec le HackRF (pas encore testées)
+
+Le lot livré avec le HackRF s'ajoute aux antennes en service (section 2). **Aucune n'a encore été
+essayée et leurs fréquences ne sont pas indiquées** : leur couverture reste à établir avec le
+test d'antennes (13.4), puis à enregistrer dans les profils d'antenne (13.2).
+
+| Antenne (d'après la photo du lot) | Utilisation probable, à confirmer au test |
+| --- | --- |
+| Fouet souple en caoutchouc, connecteur SMA, à visser directement sur le HackRF | Antenne de poche ; bande à mesurer |
+| Base magnétique, brin court coudé, avec câble | Se fixe sur une surface métallique (armoire, véhicule) ; bande à mesurer |
+| Base magnétique, brin long avec bobine d'allongement, câble coaxial et SMA | Bobine = antenne prévue pour une bande plutôt basse ; à mesurer |
+| Base magnétique, brin vertical, long câble et SMA | Antenne déportée (en hauteur, hors de portée du PC) ; bande à mesurer |
+| Télescopique chromée, connecteur SMA | Longueur réglable ; à comparer à la télescopique 40 MHz–6 GHz déjà en service |
+
+Le lot comprend aussi un câble USB. Pour chaque antenne : un nom clair dans la liste
+« Antenne » (par exemple « Magnétique bobine (lot HackRF) »), une mesure au test d'antennes au
+même endroit et dans la même position que les autres, puis « Enregistrer dans les profils
+d'antenne ». Les bases magnétiques et leurs longs câbles éloignent l'antenne du PC (moins de
+bruit du PC, 13.5) et la placent en hauteur ; le câble perd du signal, surtout au-dessus de
+1 GHz : c'est là que le LNA (13.6), branché côté antenne, est utile.
 
 ---
 
@@ -1776,6 +1875,11 @@ la fouille physique.
   https://www.arcep.fr/fileadmin/reprise/dossiers/frequences/attributions-frequences-operateurs-mobiles-metropole-novembre2020.pdf
 - Arcep, « Le patrimoine de fréquences des opérateurs mobiles » :
   https://www.arcep.fr/la-regulation/grands-dossiers-reseaux-mobiles/la-couverture-mobile-en-metropole/le-patrimoine-de-frequences-des-operateurs-mobiles.html
+- Great Scott Gadgets, documentation HackRF One (puissance d'entrée maximale −5 dBm ; alimentation
+  d'antenne 3,0–3,3 V, 50 mA au plus, commandée par logiciel) et « Setting Gain Controls for RX »
+  (ampli RF ~11 dB, IF 0–40 dB par pas de 8, bande de base 0–62 dB par pas de 2) :
+  https://hackrf.readthedocs.io/en/latest/hackrf_one.html ;
+  https://hackrf.readthedocs.io/en/latest/setting_gain.html
 - Hak5, documentation du WiFi Pineapple Mark VII (branchement USB, adresse 172.16.42.1:1471,
   alimentation 2 A) : https://docs.hak5.org/wifi-pineapple
 - Procédures détaillées des appareils, dans le dossier `docs/` du logiciel : `pineapple-direct.md`,

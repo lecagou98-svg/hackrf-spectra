@@ -122,9 +122,12 @@ class MissionPanel(QtCore.QObject):
         row.addWidget(self.antenna_box, 1)
         row.addWidget(self.antenna_profiles_button)
         form.addRow("Antenne", row)
-        self.ext_amp_check = QtWidgets.QCheckBox(f"Ampli externe {EXTERNAL_AMP_DB} dB branché")
-        self.ext_amp_check.setToolTip("Noté dans le relevé et dans le nom des fichiers (-E20). "
+        self.ext_amp_check = QtWidgets.QCheckBox(f"Ampli externe (LNA) {EXTERNAL_AMP_DB} dB branché")
+        self.ext_amp_check.setToolTip("Même case que « LNA externe en amont » dans « Gains » : le gain du LNA est "
+                                      "déduit des niveaux, et noté dans le relevé et le nom des fichiers (-E20). "
                                       "L'ampli interne du HackRF se règle dans « Gains ».")
+        # LNA externe (fourni par la fenêtre principale) : gain réglable, gain par bande.
+        self.external_lna = None
         form.addRow(self.ext_amp_check)
         self.note_edit = QtWidgets.QLineEdit()
         self.note_edit.setPlaceholderText("Remarque (facultatif)")
@@ -411,7 +414,9 @@ class MissionPanel(QtCore.QObject):
         zone = self.mission.add_zone(zone)
         survey_type = self.type_box.currentData()
         gains = src.gains
-        ext = EXTERNAL_AMP_DB if self.ext_amp_check.isChecked() else 0
+        lna = self.external_lna
+        lna_on = self.ext_amp_check.isChecked()
+        ext = (int(round(lna.gain_db)) if lna is not None else EXTERNAL_AMP_DB) if lna_on else 0
         antenna = self.antenna_box.currentText().strip() or "antenne"
         now = _dt.datetime.now()
         name = self.mission.base_name(zone, antenna, gains_text(gains.lna_db, gains.vga_db, gains.amp, ext),
@@ -427,7 +432,8 @@ class MissionPanel(QtCore.QObject):
         profile = self.antennas.get(antenna)
         self._survey_start = {"profile": profile.to_json() if profile else None,
                               "name": name, "zone": zone, "type": survey_type, "antenna": antenna,
-                              "ext": ext, "gains": gains, "t0": time.time(), "note": self.note_edit.text().strip()}
+                              "ext": ext, "lna": lna.to_settings() if lna_on and lna is not None else None,
+                              "gains": gains, "t0": time.time(), "note": self.note_edit.text().strip()}
         for w in (self.zone_box, self.type_box, self.antenna_box, self.ext_amp_check, self.new_sheet_button,
                   self.new_plain_button, self.open_button):
             w.setEnabled(False)
@@ -471,6 +477,9 @@ class MissionPanel(QtCore.QObject):
                     "ampliHackrf": bool(gains.amp), "ampliExterneDb": start["ext"],
                     "largeurCaseHz": round(rec.resolution(), 2), "balayages": rec.passes,
                     "seuilDetectionDb": round(self.sweep.threshold_spin.value(), 1)}
+        if start.get("lna"):
+            # Niveaux enregistrés = niveaux mesurés moins le gain du LNA (ramenés à l'antenne).
+            settings.update(start["lna"])
         note = start["note"]
         warning = self.reference_warning()
         if warning and start["type"] != "REFERENCE":
@@ -483,7 +492,7 @@ class MissionPanel(QtCore.QObject):
                         brut=rec.raw_path.name if rec.raw_path else None, balayages=rec.passes,
                         reference=self.sweep.reference_name, profilAntenne=start.get("profile"))
         ref = self.sweep.reference
-        ext_txt = f", ampli externe {start['ext']} dB" if start["ext"] else ""
+        ext_txt = f", LNA externe {start['ext']} dB (déduit des niveaux)" if start["ext"] else ""
         title = (f"{survey.zone} · {SURVEY_TYPES[survey.type]} · "
                  f"{_dt.datetime.fromtimestamp(start['t0']):%d/%m/%Y %H:%M}–{_dt.datetime.fromtimestamp(end):%H:%M}")
         subtitle = (f"{start['antenna']}, LNA {gains.lna_db} dB, VGA {gains.vga_db} dB, ampli HackRF "
@@ -592,6 +601,13 @@ class MissionPanel(QtCore.QObject):
             if (r.get("gainLnaDb"), r.get("gainVgaDb"), bool(r.get("ampliHackrf"))) != (g.lna_db, g.vga_db, bool(g.amp)):
                 problems.append(f"gains de la référence LNA {r.get('gainLnaDb')} / VGA {r.get('gainVgaDb')}, "
                                 f"maintenant LNA {g.lna_db} / VGA {g.vga_db}")
+            ext_ref = int(r.get("ampliExterneDb") or 0)
+            lna = self.external_lna
+            ext_now = ((int(round(lna.gain_db)) if lna is not None else EXTERNAL_AMP_DB)
+                       if self.ext_amp_check.isChecked() else 0)
+            if ext_ref != ext_now:
+                problems.append(f"LNA externe {ext_ref} dB dans la référence, {ext_now} dB maintenant "
+                                "(gain déduit, mais bruit de fond différent : signaux faibles en plus ou en moins)")
         if not problems:
             return ""
         return "Comparaison faussée : " + " ; ".join(problems) + ". Reprenez les mêmes réglages que la référence."

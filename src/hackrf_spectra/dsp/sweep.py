@@ -249,6 +249,16 @@ class SweepAssembler:
         self._rate_n0 = 0
         self._rate = 0.0
         self.on_segments: Optional[Callable[[float, int, np.ndarray, np.ndarray], None]] = None
+        # Gain d'un LNA externe à retrancher, par case (None : niveaux bruts). Voir hw/external_lna.py.
+        self.level_offset: Optional[np.ndarray] = None
+
+    def set_level_offset(self, offset: Optional[np.ndarray]) -> None:
+        """Écart (dB) retranché à chaque case dès réception ; ``None`` pour revenir aux niveaux bruts."""
+        if offset is not None:
+            offset = np.asarray(offset, dtype=np.float32)
+            if offset.shape != self.freqs.shape:
+                raise ValueError("écart de niveau : une valeur par case attendue")
+        self.level_offset = offset
 
     # -- alimentation ----------------------------------------------------------
     def feed(self, data: np.ndarray, timestamp: Optional[float] = None) -> None:
@@ -266,6 +276,7 @@ class SweepAssembler:
         lows = powers[:, self._cols_low]
         highs = powers[:, self._cols_high]
         seg = self.plan.bins_per_segment
+        offset = self.level_offset
         with self._lock:
             for f, row_lo, row_hi in zip(freqs.tolist(), lows, highs):
                 if f == self.plan.start_hz:
@@ -274,11 +285,16 @@ class SweepAssembler:
                     self._started = True
                 if not self._started:
                     continue
+                rows = []
                 for base, row in ((f, row_lo), (f + 2 * SEGMENT_HZ, row_hi)):
                     i = self.plan.segment_index(base)
                     if i is not None:
+                        if offset is not None:
+                            row = row - offset[i:i + seg]
                         self._current[i:i + seg] = row
                         self._live[i:i + seg] = row
+                    rows.append(row)
+                row_lo, row_hi = rows
                 if self.on_segments is not None:
                     self.on_segments(timestamp if timestamp is not None else time.time(), f, row_lo, row_hi)
 
