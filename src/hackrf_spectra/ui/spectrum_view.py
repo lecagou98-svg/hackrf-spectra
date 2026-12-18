@@ -10,6 +10,9 @@ from PySide6 import QtCore
 
 WATERFALL_ROWS = 300
 MAX_COLUMNS = 2048  # au-delà, la ligne du waterfall est réduite (max par groupe) ; ~ largeur d'écran
+# Objets test repérés : couleur vive absente de la palette « inferno » de la cascade.
+KIT_COLOR = (255, 0, 255)       # magenta
+KIT_BLINK_MS = 500
 
 
 def reduce_columns(row: np.ndarray, max_columns: int = MAX_COLUMNS) -> np.ndarray:
@@ -24,6 +27,10 @@ def reduce_columns(row: np.ndarray, max_columns: int = MAX_COLUMNS) -> np.ndarra
     if pad:
         row = np.concatenate((row, np.full(pad, row[-1], dtype=row.dtype)))
     return row.reshape(-1, factor).max(axis=1)
+
+
+def _html(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 class SpectrumView(pg.GraphicsLayoutWidget):
@@ -98,6 +105,20 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         self.waterfall_plot.addItem(self.image)
         self.ci.layout.setRowStretchFactor(0, 2)
         self.ci.layout.setRowStretchFactor(1, 3)
+
+        # Objets test repérés : bandeau sous la cascade + repères sur le spectre et la cascade.
+        self.kit_banner = pg.LabelItem(justify="left")
+        self.addItem(self.kit_banner, row=2, col=0)
+        self.kit_banner.setVisible(False)
+        self.kit_banner.setMaximumHeight(0)
+        self._kit_items: list = []
+        self._kit_key: tuple = ()
+        self._kit_texts: list[str] = []
+        self.kit_blink = True
+        self._kit_phase = True
+        self._kit_timer = QtCore.QTimer(self)
+        self._kit_timer.setInterval(KIT_BLINK_MS)
+        self._kit_timer.timeout.connect(self._kit_tick)
 
         self._freqs_mhz: Optional[np.ndarray] = None
         self._last_db: Optional[np.ndarray] = None
@@ -238,6 +259,70 @@ class SpectrumView(pg.GraphicsLayoutWidget):
         high = float(np.nanmax(self._last_db)) + 5
         self.set_levels(low, high)
         return self.levels
+
+    # -- objets test --------------------------------------------------------
+    def set_kit_marks(self, sightings) -> None:
+        """Met en évidence les objets test repérés (``mission/kit_objects.Sighting``) ; [] pour effacer."""
+        key = tuple((s.label, tuple((round(a), round(b)) for a, b in s.spans)) for s in sightings)
+        self._kit_texts = [s.text() for s in sightings]
+        if key != self._kit_key:
+            self._kit_key = key
+            for plot, item in self._kit_items:
+                plot.removeItem(item)
+            self._kit_items = []
+            for s in sightings:
+                for n, (lo, hi) in enumerate(s.spans):
+                    lo_m, hi_m, mid = lo / 1e6, hi / 1e6, (lo + hi) / 2e6
+                    for plot, alpha in ((self.spectrum_plot, 60), (self.waterfall_plot, 45)):
+                        # Bords épais : visibles même quand la plage fait moins d'un pixel.
+                        region = pg.LinearRegionItem((lo_m, hi_m), movable=False,
+                                                     brush=pg.mkBrush(*KIT_COLOR, alpha),
+                                                     pen=pg.mkPen(*KIT_COLOR, 230, width=2))
+                        region.setZValue(10)
+                        plot.addItem(region, ignoreBounds=True)
+                        self._kit_items.append((plot, region))
+                    # Sur la cascade, pas de trait au centre : la trace du signal reste lisible.
+                    line = pg.InfiniteLine(mid, angle=90, pen=pg.mkPen(*KIT_COLOR, 230, width=2,
+                                                                       style=QtCore.Qt.DashLine))
+                    line.setZValue(11)
+                    self.spectrum_plot.addItem(line, ignoreBounds=True)
+                    self._kit_items.append((self.spectrum_plot, line))
+                    if n == 0:
+                        label = pg.TextItem("★ " + s.label, color="w", fill=pg.mkBrush(*KIT_COLOR, 200),
+                                            anchor=(0, 0))
+                        label.setZValue(12)
+                        label.setPos(mid, 0)
+                        self.waterfall_plot.addItem(label, ignoreBounds=True)
+                        self._kit_items.append((self.waterfall_plot, label))
+        visible = bool(self._kit_texts)
+        self.kit_banner.setVisible(visible)
+        self.kit_banner.setMaximumHeight(1000 if visible else 0)
+        if visible and not self._kit_timer.isActive():
+            self._kit_phase = True
+            self._kit_timer.start()
+        elif not visible:
+            self._kit_timer.stop()
+        self._kit_show()
+
+    def set_kit_blink(self, on: bool) -> None:
+        self.kit_blink = on
+        self._kit_phase = True
+        self._kit_show()
+
+    def _kit_tick(self) -> None:
+        self._kit_phase = not self._kit_phase if self.kit_blink else True
+        self._kit_show()
+
+    def _kit_show(self) -> None:
+        on = self._kit_phase or not self.kit_blink
+        for _plot, item in self._kit_items:
+            item.setOpacity(1.0 if on else 0.15)
+        if self._kit_texts:
+            bg = "#ff00ff" if on else "#4a004a"
+            text = "★ OBJET TEST REPÉRÉ : " + " · ".join(self._kit_texts) if len(self._kit_texts) == 1 else \
+                f"★ {len(self._kit_texts)} OBJETS TEST REPÉRÉS : " + " · ".join(self._kit_texts)
+            self.kit_banner.setText(f'<span style="background-color:{bg}; color:#ffffff; font-weight:bold">'
+                                    f'&nbsp;{_html(text)}&nbsp;</span>', size="11pt")
 
     # -- souris --------------------------------------------------------------
     def _on_mouse_moved(self, pos) -> None:
