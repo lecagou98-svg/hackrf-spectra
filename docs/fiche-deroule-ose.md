@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 19, décembre 2026, pour HackRF Spectra v0.21.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 20, décembre 2026, pour HackRF Spectra v0.22.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
