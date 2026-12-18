@@ -385,6 +385,16 @@ test (Pineapple, câble O.MG, Key Croc, Screen Crab) et un kit bon marché (ESP3
 sa programmation, Tile Mate, caméra Tapo C100, talkies PMR446 en VOX, vieux téléphone 4G) : fiche
 OSE, section 14.
 
+### Objets test du kit (mis en évidence sur la cascade)
+
+Menu « Matériel > Objets test du kit (déclarer avant le balayage)… ». On déclare au départ les
+émetteurs apportés pour les essais (balise OSE-TEST, Tile, caméra Tapo, talkies, télécommande) :
+par adresse MAC choisie dans l'inventaire, morceau de nom (SSID, nom BLE, protocole Flipper) ou
+fréquence. Une fois repérés (HackRF, M5StickC en direct, Pineapple, import, Flipper), ils
+ressortent en magenta clignotant sur le spectre et la cascade, avec un bandeau sous la cascade
+et la ligne du signal en magenta dans la liste. Visuel seulement : comparaison, liste blanche et
+alertes inchangées. Voir [docs/objets-test.md](docs/objets-test.md) et la fiche OSE, section 14.10.
+
 ### Test de bruit du PC
 
 Menu « Matériel > Test de bruit du PC (réception seule)… ». Le même balayage 1–6000 MHz est

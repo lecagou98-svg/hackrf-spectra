@@ -26,6 +26,7 @@ from .flipper_panel import FlipperPanel
 from .listen_panel import ListenPanel
 from .mission_panel import MissionPanel
 from .timeline_panel import TimelinePanel
+from .kit_objects_dialog import KitObjectsController
 from .spectrum_view import SpectrumView
 from .surveillance_dialog import SurveillanceController, SurveillanceDialog
 from .correlation_dialog import CorrelationDialog
@@ -125,6 +126,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._build_checklist_dock()
         self.mission.external_lna = self.ext_lna
         self.mission.ext_amp_check.toggled.connect(self.ext_lna_check.setChecked)
+        self._build_kit_objects()
         self._protect_from_wheel(self.controls_scroll)
         self._protect_from_wheel(self.mission_dock.widget())
         self._build_status()
@@ -404,6 +406,19 @@ class MainWindow(QtWidgets.QMainWindow):
         self.checklist.progress_changed.connect(
             lambda done, total: dock.setWindowTitle(f"Liste de contrôle ({100 * done // total} %)" if total
                                                     else "Liste de contrôle"))
+
+    def _build_kit_objects(self) -> None:
+        """Objets test du kit : déclarés au départ, en magenta sur le spectre et la cascade une fois repérés."""
+        self.kit_objects = KitObjectsController(self, self._settings)
+        self.sweep.kit_match = self.kit_objects.match_signal
+        self.view_menu.addSeparator()
+        self.kit_show_action = self.view_menu.addAction("Faire ressortir les objets test repérés (magenta)")
+        self.kit_show_action.setCheckable(True)
+        self.kit_show_action.setChecked(self.kit_objects.show_marks)
+        self.kit_show_action.toggled.connect(self.kit_objects.set_show)
+        self.hardware_menu.addSeparator()
+        act = self.hardware_menu.addAction("Objets test du kit (déclarer avant le balayage)…")
+        act.triggered.connect(self.kit_objects.edit)
 
     def _on_timeline_alerts(self, n: int) -> None:
         self.timeline_dock.setWindowTitle(f"Chronologie par pièce ({n} alerte{'s' if n > 1 else ''})" if n
@@ -1345,6 +1360,7 @@ class MainWindow(QtWidgets.QMainWindow):
     def closeEvent(self, event: QtGui.QCloseEvent) -> None:
         self._save_settings()
         self.surveillance.shutdown()
+        self.kit_objects.shutdown()
         if self.locator is not None:
             self.locator.shutdown()
         self.mission.shutdown()
