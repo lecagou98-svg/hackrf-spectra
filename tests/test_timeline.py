@@ -151,6 +151,11 @@ def test_flipper_decodes_and_sweep(mission):
         (T0 + 3000, "Princeton 24bit Key:0x00000000001111", REFERENCE)]
     rx = sorted(rx, key=lambda e: e.name)
     assert "2 réception(s)" in rx[0].detail
+    # Identification du type : FloR-S = code tournant, Princeton = code fixe.
+    flor = next(e for e in rx if e.name.startswith("Nice FloR-S"))
+    assert flor.kind == "Télécommande (code tournant)" and "code tournant" in flor.detail
+    princ = next(e for e in rx if e.name.startswith("Princeton"))
+    assert princ.kind == "Télécommande (code fixe)"
     sw = {e.label: e for e in _by(tl, SRC_FLIPPER_SWEEP) if e.t > T0 + 1000}
     assert sw["433,920 MHz"].status == REFERENCE
     assert sw["446,100 MHz"].status == NOUVEAU and "+37,0 dB" in sw["446,100 MHz"].detail

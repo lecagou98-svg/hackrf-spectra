@@ -7,7 +7,9 @@ Une détection = un appareil vu dans une zone :
 - Sub-GHz : télécommandes et capteurs décodés par le Flipper Zero (``flipper-subghz.csv``),
   un par zone, fréquence, protocole et numéro de série (ou clé quand il n'y a pas de
   numéro). Les codes tournants changent de clé à chaque appui : le numéro de série
-  évite d'en faire autant de détections.
+  évite d'en faire autant de détections. Le protocole est rangé en « code tournant »,
+  « code fixe » ou « capteur » (``hw/subghz_id.py``), rangement indicatif ajouté au
+  commentaire. Réception et identification seules : aucune copie ni réémission de code.
 
 Le statut vaut LEGITIME pour un appareil de la liste blanche, INCONNU sinon : une
 détection n'est pas un dispositif suspect en soi (voisins, appareils des occupants).
@@ -25,6 +27,7 @@ import re
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
+from ..hw.subghz_id import classify as classify_subghz
 from ..inventory.model import DeviceWhitelistEntry, Inventory
 from ..inventory.pistes import is_separated_tracker
 from ..inventory.readers import BLE
@@ -107,8 +110,20 @@ def _parse_time(text: str) -> Optional[str]:
         return None
 
 
-def flipper_detections(mission_folder: str | Path, zones: Optional[Iterable[str]] = None) -> list[dict]:
-    """Télécommandes et capteurs décodés par le Flipper (journal ``flipper-subghz.csv``)."""
+def _subghz_whitelisted(whitelist: Sequence[DeviceWhitelistEntry], protocol: str) -> Optional[str]:
+    """Libellé si une télécommande (par nom de protocole) est en liste blanche, sinon None."""
+    for w in whitelist:
+        if not w.mac and w.matches("", [protocol]):
+            return w.label or "liste blanche"
+    return None
+
+
+def flipper_detections(mission_folder: str | Path, zones: Optional[Iterable[str]] = None,
+                       whitelist: Sequence[DeviceWhitelistEntry] = ()) -> list[dict]:
+    """Télécommandes et capteurs décodés par le Flipper (journal ``flipper-subghz.csv``).
+
+    Statut LEGITIME si le protocole est en liste blanche (appareil du client), INCONNU sinon.
+    """
     path = Path(mission_folder) / FLIPPER_LOG
     if not path.is_file():
         return []
@@ -133,12 +148,14 @@ def flipper_detections(mission_folder: str | Path, zones: Optional[Iterable[str]
         key = _KEY_RE.search(detail)
         ident = f"{protocol} Sn:{serial.group(2).upper()}" if serial else \
             f"{protocol} Key:{key.group(2).upper()}" if key else protocol
+        wl = _subghz_whitelisted(whitelist, protocol)
         g = groups.get((zone.lower(), ident.lower(), freq_hz))
         if g is None:
             groups[(zone.lower(), ident.lower(), freq_hz)] = {
                 "zone": zone, "source": FLIPPER_SOURCE, "technologie": "SUBGHZ", "identifiant": _cut(ident, 200),
                 "nom": _cut(protocol, 200), "frequenceHz": freq_hz, "premierVu": when, "dernierVu": when,
-                "observations": 1, "statut": "INCONNU", "_detail": detail}
+                "observations": 1, "statut": "LEGITIME" if wl is not None else "INCONNU",
+                "_detail": detail, "_wl": wl, "_famille": classify_subghz(protocol).label()}
         else:
             g["dernierVu"] = when
             g["observations"] += 1
@@ -146,8 +163,17 @@ def flipper_detections(mission_folder: str | Path, zones: Optional[Iterable[str]
     out = []
     for g in groups.values():
         detail = g.pop("_detail")
+        wl = g.pop("_wl")
+        famille = g.pop("_famille")
+        notes = []
+        if famille:
+            notes.append(f"ressemble à : {famille}")
+        if wl is not None:
+            notes.append(f"liste blanche : {wl}")
         if detail:
-            g["commentaire"] = _cut(f"Dernière trame : {detail}", 500)
+            notes.append(f"dernière trame : {detail}")
+        if notes:
+            g["commentaire"] = _cut(" ; ".join(notes), 500)
         out.append(g)
     return out
 
@@ -159,7 +185,7 @@ def mission_detections(mission, zones: Optional[Iterable[str]] = None) -> list[d
     """
     zones = list(zones) if zones is not None else None
     items = device_detections(mission.inventory, mission.device_whitelist, zones) + \
-        flipper_detections(mission.folder, zones)
+        flipper_detections(mission.folder, zones, mission.device_whitelist)
     merged: dict[tuple, dict] = {}
     for d in items:
         key = (d["zone"].lower(), d["technologie"], d["identifiant"].lower())

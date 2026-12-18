@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 19, décembre 2026, pour HackRF Spectra v0.21.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 20, décembre 2026, pour HackRF Spectra v0.22.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -749,6 +749,24 @@ de badges est à confirmer : non essayée, faute de badge 125 kHz.
   blanche. Le même identifiant qui revient à intervalles réguliers est un capteur (météo,
   alarme), chez le client ou chez un voisin. Une émission **continue** (niveau élevé et stable
   en mode Niveau) qui **ne se décode pas** reste suspecte (micro ISM) : localisez-la.
+- **Type de télécommande (code fixe / code tournant).** Le logiciel range chaque protocole
+  décodé et l'affiche entre crochets dans la liste (par exemple `[code tournant, portail /
+  garage / voiture]`). Ce rangement, indicatif, sert surtout au rapport :
+  - **Code tournant** (Nice FloR-S, KeeLoq, Somfy RTS/Keytis, CAME Atomo, FAAC SLH,
+    Security+…) : la trame change à chaque appui. C'est le cas normal d'une télécommande de
+    portail, de garage ou de voiture récente ; rien d'anormal en soi.
+  - **Code fixe** (vieilles télécommandes et sonnettes PT2262/Princeton, CAME 12/24 bits,
+    Nice Flo, Holtek…) : la trame ne change jamais. **À signaler dans le rapport :** un accès
+    (portail, garage) à code fixe se copie trivialement avec du matériel courant, comme un
+    badge 125 kHz ; recommandez au client de passer à un modèle à code tournant.
+  - **Capteur** (station météo, sonde, détecteur) : émission périodique, souvent du client ou
+    d'un voisin.
+  Le type est aussi repris dans le commentaire des détections exportées vers Intelliris.
+- **Réception et identification seulement.** Le logiciel **reçoit et identifie** ces trames ;
+  il ne les **copie pas** et ne les **réémet pas**, et n'en donne pas le moyen. Un code
+  tournant capté ne « rejoue » pas de toute façon : le récepteur attend une trame nouvelle à
+  chaque appui et refuse une trame déjà vue. L'objectif en OSE est d'inventorier et de
+  localiser les émetteurs d'une pièce, pas d'ouvrir un accès.
 - **Niveau.** Comme pour le HackRF, environ **6 dB de plus à chaque division par deux de la
   distance**. Les niveaux du Flipper ne se comparent pas à ceux du HackRF (autre récepteur,
   autre antenne).

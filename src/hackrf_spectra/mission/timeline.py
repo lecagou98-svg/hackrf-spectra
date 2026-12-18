@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
 from ..dsp.uplink import uplink_band, uplink_text
+from ..hw.subghz_id import classify as classify_subghz, kind_label as subghz_kind
 from ..inventory.model import TECHNO_SHORT, Device
 from ..inventory.pistes import is_separated_tracker
 from ..inventory.readers import WIFI_CLIENT
@@ -434,9 +435,12 @@ def _flipper_rx_events(mission, zone: str, cutoff: Optional[float]) -> list[Time
                 status, why = NOUVEAU, "jamais décodé pendant la période de référence"
             n = b - a
             detail = (rs[a].get("Détail") or "").strip()
+            info = classify_subghz(proto)
+            if info.label():
+                why += f" ; ressemble à : {info.label()}"
             why += f" ; {n} réception(s)" + (f" ; {detail}" if detail else "")
             out.append(TimelineEvent(
-                t=times[a], last=times[b - 1], zone=zone, source=SRC_FLIPPER_RX, kind="Sub-GHz décodé",
+                t=times[a], last=times[b - 1], zone=zone, source=SRC_FLIPPER_RX, kind=subghz_kind(proto),
                 emitter=f"flipper:{proto}", label=(proto + (f" ({_mhz(f * 1e6)})" if f else "")), status=status,
                 detail=why[:500], name=proto, freq_hz=f * 1e6 if f else None))
     return out

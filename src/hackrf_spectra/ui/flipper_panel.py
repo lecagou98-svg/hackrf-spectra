@@ -19,6 +19,7 @@ from PySide6 import QtCore, QtWidgets
 
 from ..hw.flipper import (PRESETS_MHZ, SWEEP_MHZ, FlipperError, FlipperReceiver, frequency_ok, list_flipper_ports,
                           open_serial)
+from ..hw.subghz_id import classify as classify_subghz
 
 LOG_NAME = "flipper-subghz.csv"
 SWEEP_LOG_NAME = "flipper-balayage.csv"
@@ -235,7 +236,11 @@ class FlipperPanel(QtCore.QObject):
         for pkt in rec.packets_since(self._t_pkt):
             self._t_pkt = pkt.t
             when = _dt.datetime.now().strftime("%H:%M:%S")
-            prefix = "Badge 125 kHz : " if rec.mode == "rfid" else ""
+            if rec.mode == "rfid":
+                prefix = "Badge 125 kHz : "
+            else:
+                label = classify_subghz(pkt.protocol).label()
+                prefix = f"[{label}] " if label else ""
             item = QtWidgets.QListWidgetItem(f"{when} · {prefix}{pkt.text.replace(chr(10), ' · ')}")
             self.packet_list.insertItem(0, item)
             self._log(pkt, rec.mode)
