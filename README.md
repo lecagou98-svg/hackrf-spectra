@@ -403,6 +403,16 @@ logiciel, HackRF près du PC, accessoires branchés, témoin sans antenne, réf�
 écart à la référence, raies du PC, remontée du plancher par bande, verdict et conseils, export
 CSV + image. Voir [docs/test-bruit-pc.md](docs/test-bruit-pc.md) et la fiche OSE, section 13.5.
 
+### Mode amplificateur faible bruit (LNA externe)
+
+Case « LNA externe en amont (mode faible bruit) » dans « Gains » (ou « Ampli externe (LNA)
+branché » du panneau Mission) quand un LNA est branché entre l'antenne et le HackRF. Son gain
+(20 dB par défaut, réglable, ou mesuré par bande) est déduit des niveaux affichés, enregistrés et
+comparés ; la saturation est jugée sur le niveau brut ; ampli RF interne coupé et gain IF baissé à
+l'activation ; émission du HackRF refusée dans ce mode. Voir
+[docs/lna-externe.md](docs/lna-externe.md) et la fiche OSE, sections 13.6 (LNA) et 13.7 (antennes
+livrées avec le HackRF).
+
 ## Licence
 
 GPL-3.0-or-later (voir `LICENSE`). libhackrf est distribuée sous GPL-2.0-or-later.

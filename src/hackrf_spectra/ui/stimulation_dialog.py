@@ -94,8 +94,11 @@ class StimulationDialog(QtWidgets.QDialog):
                  device_factory: Optional[Callable[[], object]] = None,
                  flipper_port_factory: Optional[Callable[[str], object]] = None,
                  beacon_port_factory: Optional[Callable[[str], object]] = None,
-                 port_lister: Optional[Callable[[], list]] = None):
+                 port_lister: Optional[Callable[[], list]] = None,
+                 hackrf_tx_problem: Callable[[], str] = lambda: ""):
         super().__init__(parent)
+        # Raison d'interdire l'émission du HackRF (mode LNA externe), "" sinon.
+        self._hackrf_tx_problem = hackrf_tx_problem
         self.setWindowTitle("Stimulation : réveiller les objets dormants")
         self.setModal(False)
         self._mission_info = mission_info
@@ -478,6 +481,8 @@ class StimulationDialog(QtWidgets.QDialog):
 
         if not self.consent_check.isChecked():
             return error("Cochez d'abord la case d'avertissement.")
+        if self._hackrf_tx_problem():
+            return error(self._hackrf_tx_problem())
         if self._tx_busy():
             return error("Une émission est déjà en cours.")
         factory, simulated = self._factory()
@@ -777,6 +782,8 @@ class StimulationDialog(QtWidgets.QDialog):
 
         if not self.consent_check.isChecked():
             return error("Cochez d'abord la case d'avertissement.")
+        if self._hackrf_tx_problem():
+            return error(self._hackrf_tx_problem())
         if self._tx_busy():
             return error("Une émission est déjà en cours.")
         plan = self.sweep_plan()
