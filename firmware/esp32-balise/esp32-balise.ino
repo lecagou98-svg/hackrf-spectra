@@ -27,7 +27,10 @@
  *   {"type":"balise","etat":"on",…}, {"type":"etat","reste_s":540}, {"type":"balise","etat":"off",…}
  *
  * Compilation : Arduino IDE 2, paquet « esp32 by Espressif Systems » 3.3.x (comme le
- * M5StickC, fiche OSE section 9.4), carte « ESP32 Dev Module ». Aucune bibliothèque à ajouter.
+ * M5StickC, fiche OSE section 9.4), carte « ESP32 Dev Module »,
+ * Tools > Partition Scheme > « Huge APP (3MB No OTA/1MB SPIFFS) » : avec le réglage par défaut
+ * (1,3 Mo), le programme (1,65 Mo) est refusé, « Sketch too big ». Aucune bibliothèque à ajouter.
+ * Compilé avec 3.3.13, pas encore essayé sur une carte.
  * Procédure pas à pas : fiche OSE, section 14.5.
  *
  * LED : sur la plupart des D1 Mini ESP32 la LED bleue est sur GPIO 2, mais le sens

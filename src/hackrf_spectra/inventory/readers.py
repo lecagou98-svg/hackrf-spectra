@@ -41,6 +41,7 @@ SOURCE_PINEAPPLE = "Pineapple Recon"
 SOURCE_COCONUT = "WiFi Coconut"
 SOURCE_WIGLE = "WiGLE"
 SOURCE_M5STICK = "Scanner M5StickC"
+SOURCE_ESP32C5 = "Scanner ESP32-C5"
 SCANNER_FORMAT = "hackrf-spectra-scanner"
 
 # Une trame pcap sur mille ne doit pas faire une observation : on regroupe par appareil et par tranche.
@@ -416,9 +417,14 @@ def read_pcap(raw: bytes, clock_offset_s: float = 0.0, bucket_s: float = PCAP_BU
     return res
 
 
-# -- scanner passif maison (M5StickC Plus) ------------------------------------------------------
+# -- scanner passif maison (M5StickC Plus, ESP32-C5) ------------------------------------------------------
+def scanner_source(materiel: str) -> str:
+    """Source affichée dans l'inventaire d'après le nom annoncé par le firmware."""
+    return SOURCE_ESP32C5 if "ESP32-C5" in str(materiel).upper() else SOURCE_M5STICK
+
+
 def scanner_line_to_observation(d: dict, t: float) -> Optional[Observation]:
-    """Une ligne JSON du firmware ``firmware/m5stick-scanner`` → observation (None si inutilisable)."""
+    """Une ligne JSON du firmware ``m5stick-scanner`` ou ``esp32c5-scanner`` → observation (None si inutilisable)."""
     if not isinstance(d, dict):
         return None
     kind = d.get("type")
@@ -452,7 +458,7 @@ def read_scanner_log(text: str, clock_offset_s: float = 0.0) -> ReadResult:
         head = {}
     if not isinstance(head, dict) or head.get("format") != SCANNER_FORMAT:
         raise InventoryFileError("journal sans en-tête « hackrf-spectra-scanner »")
-    res = ReadResult(SOURCE_M5STICK)
+    res = ReadResult(scanner_source(head.get("materiel", "")))
     for ln in lines[1:]:
         try:
             d = json.loads(ln)

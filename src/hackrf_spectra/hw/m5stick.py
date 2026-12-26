@@ -1,4 +1,5 @@
-"""Scanner passif Wi-Fi / BLE sur M5StickC Plus (firmware ``firmware/m5stick-scanner``).
+"""Scanner passif Wi-Fi / BLE sur M5StickC Plus (firmware ``firmware/m5stick-scanner``, 2,4 GHz)
+ou sur carte ESP32-C5 (firmware ``firmware/esp32c5-scanner``, 2,4 et 5 GHz, même protocole).
 
 Le boîtier envoie une ligne JSON par appareil sur son port USB ; le logiciel ne lui écrit
 **rien** (lecture seule du port). Chaque ligne reçue est datée par l'horloge du PC, ce qui
@@ -16,7 +17,7 @@ from typing import Callable, Optional
 from ..inventory.readers import SCANNER_FORMAT, Observation, scanner_line_to_observation
 
 BAUD = 115200
-DIAG_PREFIX = "m5stick-scanner :"   # lignes lisibles du firmware (démarrage, cause de redémarrage)
+DIAG_PREFIXES = ("m5stick-scanner :", "esp32c5-scanner :")   # lignes lisibles du firmware (démarrage, cause de redémarrage)
 
 
 class ScannerError(RuntimeError):
@@ -91,8 +92,8 @@ class ScannerReceiver:
         now = self.clock()
         for raw in lines:
             text = raw.decode("utf-8", "replace").strip()
-            if text.startswith(DIAG_PREFIX):
-                self._diag(text[len(DIAG_PREFIX):].strip())
+            if text.startswith(DIAG_PREFIXES):
+                self._diag(text.split(":", 1)[1].strip())
                 continue
             if not text.startswith("{"):
                 continue  # messages de démarrage de l'ESP32
@@ -112,6 +113,11 @@ class ScannerReceiver:
                 d["t"] = round(now, 2)
                 with self._lock:
                     self.lines.append(d)
+
+    @property
+    def materiel(self) -> str:
+        """Nom annoncé par le firmware (« M5StickC Plus » tant que rien n'est reçu)."""
+        return str((self.hello or {}).get("materiel") or "M5StickC Plus")
 
     def _diag(self, msg: str) -> None:
         self.last_diag = msg
@@ -147,7 +153,7 @@ class ScannerReceiver:
     def write_log(self, path: Path) -> Path:
         """Journal relisible par l'import (en-tête puis une ligne JSON datée par appareil)."""
         head = {"format": SCANNER_FORMAT, "version": 1,
-                "materiel": (self.hello or {}).get("materiel", "M5StickC Plus")}
+                "materiel": self.materiel}
         with self._lock:
             lines = list(self.lines)
         path.parent.mkdir(parents=True, exist_ok=True)
