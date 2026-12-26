@@ -694,6 +694,39 @@ def test_esp32_beacon_speaks_the_same_protocol():
     assert "WIFI_POWER_" not in esp.replace("WIFI_POWER_2dBm", "")
 
 
+def test_esp32c5_beacon_adds_5ghz_and_other_boards_refuse_it():
+    hello = HELLO_B.replace(b"M5StickC Plus", b"ESP32-C5").replace(b'"}\n', b'","wifi5_canal":36}\n')
+    port = FakeBeaconPort()
+    bc = BeaconController(port)
+    bc.feed(hello)
+    assert bc.device_label() == "Balise ESP32-C5"
+    bc.start("WIFI5", 10)
+    assert port.written == ["BALISE WIFI5 10\n"]
+    bc.feed(ON_B.replace(b'"tout"', b'"tout5"').replace(b'"canal":6', b'"canal":36'))
+    assert "Wi-Fi canal 36" in bc.describe() and "Bluetooth MAC" in bc.describe()
+    # Les autres boîtiers n'ont pas de radio 5 GHz : rien n'est envoyé.
+    other_port = FakeBeaconPort()
+    other = BeaconController(other_port)
+    other.feed(HELLO_B)
+    for mode in ("WIFI5", "TOUT5"):
+        with pytest.raises(BeaconError, match="ESP32-C5"):
+            other.start(mode, 10)
+    assert other_port.written == []
+
+
+def test_esp32c5_beacon_firmware_limits():
+    root = Path(__file__).resolve().parents[1] / "firmware"
+    src = (root / "esp32c5-balise" / "esp32c5-balise.ino").read_text(encoding="utf-8")
+    for needle in ("MAX_MINUTES = 30", "WIFI5_CHANNEL = 36;", "WIFI_CHANNEL = 6;", "ESP_PWR_LVL_N0",
+                   "BLE_GAP_CONN_MODE_NON", "WiFi.mode(WIFI_OFF);\n  hello();", "esp_random()",
+                   "OSE-TEST-%02X%02X", "primary == wanted", "WiFi.getTxPower() <= WIFI_POWER_2dBm"):
+        assert needle in src, needle
+    assert "WIFI_POWER_" not in src.replace("WIFI_POWER_2dBm", "")
+    assert "softAPdisconnect(true)" not in src
+    # Puissance réduite réglée avant que le point d'accès ne s'allume.
+    assert src.index("WiFi.setTxPower(WIFI_POWER_2dBm)") < src.index("WiFi.softAP(name")
+
+
 def test_dialog_flipper_and_beacon_are_visible_and_logged(tmp_path):
     _app()
     from PySide6 import QtCore

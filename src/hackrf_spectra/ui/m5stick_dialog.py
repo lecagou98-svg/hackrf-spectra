@@ -1,4 +1,4 @@
-"""Fenêtre « Scanner M5StickC » : appareils Wi-Fi / BLE en direct, import du journal à l'arrêt."""
+"""Fenêtre « Scanner M5StickC / ESP32-C5 » : appareils Wi-Fi / BLE en direct, import du journal à l'arrêt."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..hw.m5stick import ScannerError, ScannerReceiver, list_serial_ports, open_port
 from ..inventory.pistes import KIND_ORDER, TRACEUR, Piste, ble_piste, name_piste, vendor_piste
-from ..inventory.readers import BLE, TECHNO_LABELS
+from ..inventory.readers import BLE, SOURCE_ESP32C5, TECHNO_LABELS, scanner_source
 from ..inventory.vendors import bt_company, describe_address
 
 
@@ -21,7 +21,7 @@ class M5StickDialog(QtWidgets.QDialog):
                  list_ports: Callable[[], list] = list_serial_ports,
                  settings: Optional[QtCore.QSettings] = None):
         super().__init__(parent)
-        self.setWindowTitle("Scanner M5StickC Plus (Wi-Fi et BLE passifs)")
+        self.setWindowTitle("Scanner M5StickC Plus ou ESP32-C5 (Wi-Fi et BLE passifs)")
         self.resize(560, 520)
         self._do_import = do_import
         self._port_factory = port_factory
@@ -31,7 +31,8 @@ class M5StickDialog(QtWidgets.QDialog):
         self.receiver: Optional[ScannerReceiver] = None
         self.report = ""
         form = QtWidgets.QFormLayout(self)
-        info = QtWidgets.QLabel("Le M5StickC Plus, programmé avec le firmware « m5stick-scanner » de hackrf-spectra, "
+        info = QtWidgets.QLabel("Le M5StickC Plus (firmware « m5stick-scanner », Wi-Fi 2,4 GHz) ou une carte ESP32-C5 "
+                                "(firmware « esp32c5-scanner », Wi-Fi 2,4 et 5 GHz, port USB marqué UART) "
                                 "écoute le Wi-Fi et le Bluetooth basse consommation sans rien émettre. "
                                 "Le logiciel lit seulement son port USB.")
         info.setWordWrap(True)
@@ -95,7 +96,7 @@ class M5StickDialog(QtWidgets.QDialog):
         self.receiver.start()
         for w in (self.port_box, self.zone):
             w.setEnabled(False)
-        self.status.setText("Écoute en cours… (premier résultat après environ 8 s)")
+        self.status.setText("Écoute en cours… (premier résultat après environ 10 s)")
         self._timer.start()
         return ""
 
@@ -147,7 +148,8 @@ class M5StickDialog(QtWidgets.QDialog):
             self.status.setText(self.report)
             return self.report
         stamp = _dt.datetime.now().strftime("%Y-%m-%d_%H%M%S")
-        path = rec.write_log(self._log_dir / f"m5stick_{stamp}.jsonl")
+        prefix = "esp32c5" if scanner_source(rec.materiel) == SOURCE_ESP32C5 else "m5stick"
+        path = rec.write_log(self._log_dir / f"{prefix}_{stamp}.jsonl")
         try:
             self.report = self._do_import(str(path), self.zone.currentText().strip(), 0.0)
         except (OSError, ValueError) as exc:
@@ -187,7 +189,7 @@ def scanner_status(rec, n_devices: int) -> str:
         if rec.last_diag:
             return f"Boîtier détecté, démarrage en cours : {rec.last_diag}.{reboot}"
         return ("Écoute en cours… Si rien n'arrive après 15 s, vérifiez le port et que le "
-                "firmware m5stick-scanner est bien installé (version avec lignes de diagnostic).")
+                "firmware m5stick-scanner ou esp32c5-scanner est bien installé (ESP32-C5 : port USB marqué UART).")
     return f"Écoute en cours : {n_devices} appareil(s), {rec.cycles} cycle(s) de scan.{reboot}"
 
 

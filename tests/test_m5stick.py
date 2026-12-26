@@ -173,3 +173,48 @@ def test_firmware_stays_passive_and_announces_itself():
     for forbidden in ("softAP", "WiFi.begin(", "esp_wifi_80211_tx", "startAdvertising", "LED_PIN"):
         assert forbidden not in src
     assert 'diag("demarrage")' in src and "esp_reset_reason()" in src
+
+
+# -- carte ESP32-C5 (2,4 et 5 GHz, même protocole) ----------------------------------------------
+HELLO_C5 = b'{"format":"hackrf-spectra-scanner","version":2,"materiel":"ESP32-C5"}\r\n'
+WIFI5 = b'{"type":"wifi","mac":"24:0a:c4:aa:bb:cc","ssid":"cam-5g","rssi":-52,"ch":36}\r\n'
+
+
+def test_esp32c5_scanner_reports_5ghz_and_keeps_its_name(tmp_path):
+    from hackrf_spectra.inventory.readers import SOURCE_ESP32C5
+
+    rec = ScannerReceiver(FakePort([]), clock=lambda: 1_765_700_000.0)
+    rec.feed(b"esp32c5-scanner : demarrage\r\n" + HELLO_C5 + WIFI5)
+    assert rec.boots == 1 and rec.materiel == "ESP32-C5"
+    assert (rec.observations()[0].canal, rec.observations()[0].freq_mhz) == (36, 5180)
+    res = read_file(rec.write_log(tmp_path / "esp32c5.jsonl"))
+    assert res.source == SOURCE_ESP32C5 and res.observations[0].freq_mhz == 5180
+
+
+def test_dialog_names_the_esp32c5_log(tmp_path):
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    QtWidgets = pytest.importorskip("PySide6.QtWidgets")
+    from hackrf_spectra.ui.m5stick_dialog import M5StickDialog
+
+    app = QtWidgets.QApplication.instance() or QtWidgets.QApplication([])
+    port = FakePort([HELLO_C5, WIFI5])
+    imported = []
+    dlg = M5StickDialog(None, ["Bureau"], "Bureau", tmp_path, lambda p, z, o: imported.append(p) or "ok",
+                        port_factory=lambda n: port, list_ports=lambda: [("COM7", "UART")])
+    dlg.start_button.setChecked(True)
+    assert port.done.wait(2)
+    dlg.start_button.setChecked(False)
+    assert os.path.basename(imported[0]).startswith("esp32c5_")
+    dlg.deleteLater()
+    app.processEvents()
+
+
+def test_esp32c5_scanner_firmware_stays_passive():
+    from pathlib import Path
+
+    src = (Path(__file__).resolve().parents[1] / "firmware" / "esp32c5-scanner" / "esp32c5-scanner.ino").read_text(
+        encoding="utf-8")
+    assert "setActiveScan(false)" in src and "WiFi.scanNetworks(false, true, true" in src
+    assert "WIFI_BAND_MODE_AUTO" in src and 'set_country_code("FR", false)' in src
+    for forbidden in ("softAP", "WiFi.begin(", "STA.begin()", "esp_wifi_80211_tx", "startAdvertising", "BLEAdvertising"):
+        assert forbidden not in src

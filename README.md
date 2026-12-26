@@ -205,7 +205,8 @@ Menu « Stimulation » :
   continue de recevoir (commande `subghz tx_carrier`, mode Debug). Rien n'est émis si le
   Flipper refuse.
 - **Balise de test M5StickC ou ESP32 (Wi-Fi / Bluetooth)** : firmware `firmware/m5stick-balise`
-  ou, sur une carte ESP32 D1 Mini, `firmware/esp32-balise` (même protocole), point
+  ou, sur une carte ESP32 D1 Mini, `firmware/esp32-balise` (même protocole) ; sur une carte
+  ESP32-C5, `firmware/esp32c5-balise`, qui ajoute le Wi-Fi 5 GHz (canal 36) : point
   d'accès et annonces « OSE-TEST-xxxx » à puissance réduite, 1 à 30 min, pour vérifier
   l'inventaire et le mode localisation sur une source connue.
 
@@ -347,6 +348,8 @@ Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
 
 Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
 en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).
+Une carte ESP32-C5 (`firmware/esp32c5-scanner`) s'utilise dans la même fenêtre et voit aussi les
+points d'accès Wi-Fi 5 GHz : fiche OSE, section 9.9 (compilé, pas encore essayé sur une carte).
 
 ### Mode localisation (jauge et bip)
 
