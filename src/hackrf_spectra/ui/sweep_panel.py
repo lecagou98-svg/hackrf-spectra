@@ -11,9 +11,9 @@ from typing import Callable, Optional
 import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..dsp.bandplan import PRESETS, SCAN_PLANS, T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, ScanPlan, band_name
+from ..dsp import regions
+from ..dsp.bandplan import T6_REFERENCE_SECONDS, T6_SWEEP_SECONDS, ScanPlan
 from ..dsp.signatures import best_label, describe, resemblances
-from ..dsp.uplink import uplink_band
 from ..dsp.detection import Persistence, SignalTracker, detect, noise_floor, noise_guard_db
 from ..dsp.sweep import (SWEEP_FREQ_MAX_MHZ, TUNE_STEP_MHZ, SweepFrame, SweepPlan, analysis_frames,
                          burst_intercept_probability, repeated_intercept_probability)
@@ -103,9 +103,9 @@ class SweepPanel(QtCore.QObject):
         self._detections: list = []
         self.last_frame: Optional[SweepFrame] = None
         # Plan automatique choisi (fiche T6 ou complément 4G/5G) et fenêtres déjà balayées.
-        self._scan_plan: ScanPlan = SCAN_PLANS[0]
+        self._scan_plan: ScanPlan = regions.active().scan_plans[0]
         self._t6 = list(self._scan_plan.windows)
-        self._done: dict[str, set[int]] = {p.key: set() for p in SCAN_PLANS}
+        self._done: dict[str, set[int]] = {p.key: set() for p in regions.active().scan_plans}
         self._t6_index = -1
         self._t6_remaining = 0
         self._parent_widget = parent
@@ -143,9 +143,7 @@ class SweepPanel(QtCore.QObject):
         form.setContentsMargins(0, 0, 0, 0)
         form.addRow(_section("Plage balayée"))
         self.preset_box = QtWidgets.QComboBox()
-        self.preset_box.addItem(CUSTOM_PRESET, None)
-        for p in PRESETS:
-            self.preset_box.addItem(p.name, p)
+        self._fill_presets()
         form.addRow("Préréglage", self.preset_box)
         self.start_spin = QtWidgets.QSpinBox()
         self.start_spin.setRange(0, SWEEP_FREQ_MAX_MHZ - TUNE_STEP_MHZ)
@@ -234,10 +232,10 @@ class SweepPanel(QtCore.QObject):
 
         form.addRow(_section("Plan de balayage automatique (fenêtres de 20 MHz)"))
         self.plan_box = QtWidgets.QComboBox()
-        for p in SCAN_PLANS:
-            self.plan_box.addItem(p.name, p.key)
-        self.plan_box.setToolTip("Fiche T6 : bandes du guide. Complément 4G/5G : voies montantes 700, 800, "
-                                 "2100 et 2600 MHz, 5G 3,5 GHz et Wi-Fi 5 GHz, absentes de T6.\n"
+        self._fill_plans()
+        self.plan_box.setToolTip("Les fenêtres suivent la région choisie (menu Région).\n"
+                                 "Fiche T6 : bandes du guide. Complément 4G/5G : voies montantes, 5G et Wi-Fi "
+                                 "5 GHz absentes de T6.\n"
                                  "Pour une empreinte complète, faites les deux plans dans le même relevé.\n"
                                  "Voies montantes : seules bandes où n'émettent que les téléphones et modules "
                                  "cellulaires (micros GSM, traceurs), à surveiller pièce sans téléphone actif.")
@@ -306,6 +304,35 @@ class SweepPanel(QtCore.QObject):
         if high <= low:
             high = low + 1
         self.view.lock_vertical(low, high)
+
+    # -- région --------------------------------------------------------------------
+    def _fill_presets(self) -> None:
+        self.preset_box.clear()
+        self.preset_box.addItem(CUSTOM_PRESET, None)
+        for p in regions.active().presets:
+            self.preset_box.addItem(p.name, p)
+
+    def _fill_plans(self) -> None:
+        self.plan_box.clear()
+        for p in regions.active().scan_plans:
+            self.plan_box.addItem(p.name, p.key)
+
+    def region_changed(self) -> None:
+        """Nouvelle région : préréglages, plans (cases décochées), bandes et ressemblances."""
+        self.t6_button.setChecked(False)
+        key = self._scan_plan.key
+        for box, fill in ((self.preset_box, self._fill_presets), (self.plan_box, self._fill_plans)):
+            box.blockSignals(True)
+            fill()
+            box.blockSignals(False)
+        plans = regions.active().scan_plans
+        self._done = {p.key: set() for p in plans}
+        i = next(k for k, p in enumerate(plans) if p.key == key)
+        self.plan_box.blockSignals(True)
+        self.plan_box.setCurrentIndex(i)
+        self.plan_box.blockSignals(False)
+        self._show_plan(plans[i])
+        self._update_table()
 
     # -- plan --------------------------------------------------------------------
     def set_range(self, low_mhz: int, high_mhz: int, bin_hz: Optional[int] = None) -> None:
@@ -519,7 +546,7 @@ class SweepPanel(QtCore.QObject):
                                                    + (f" · {values[SIGNATURE_COL]}" if values[SIGNATURE_COL] else ""),) \
                     + values[SIGNATURE_COL + 1:]
                 color = KIT_COLOR
-            if status != LEGITIME and phone_free and uplink_band(s.freq_hz) is not None:
+            if status != LEGITIME and phone_free and regions.active().uplink_band(s.freq_hz) is not None:
                 values = values[:STATUS_COL] + ("⚠ TÉLÉPHONE en émission (pièce sans téléphone)"
                                                 + (f" · {values[STATUS_COL]}" if values[STATUS_COL] else ""),) \
                     + values[STATUS_COL + 1:]
@@ -540,7 +567,8 @@ class SweepPanel(QtCore.QObject):
         """Signatures connues ressemblant à un signal suivi (aide au tri, jamais un statut)."""
         plan = self.source.plan if self.source is not None else None
         return resemblances(s.freq_hz, s.width_hz, s.occupancy, s.seen_since,
-                            float(plan.bin_width) if plan is not None else 0.0)
+                            float(plan.bin_width) if plan is not None else 0.0,
+                            library=regions.active().signatures)
 
     def signal_status(self, freq_hz: float, level_db: float, width_hz: float) -> tuple[str, str]:
         """Statut (LEGITIME / SUSPECT / INCONNU) d'après la liste blanche et la référence affichée."""
@@ -559,7 +587,7 @@ class SweepPanel(QtCore.QObject):
         return float(item.data(QtCore.Qt.UserRole)), float(item.data(QtCore.Qt.UserRole + 1) or 0.0)
 
     def _band_text(self, freq_hz: float) -> str:
-        text = band_name(freq_hz)
+        text = regions.active().band_name(freq_hz)
         plan = self.source.plan if self.source is not None else None
         if plan is not None and plan.near_step_start(freq_hz):
             text = STEP_EDGE_NOTE + (f" · {text}" if text else "")
@@ -594,12 +622,15 @@ class SweepPanel(QtCore.QObject):
                                            if self.t6_list.item(i).checkState() == QtCore.Qt.Checked}
 
     def _on_plan_selected(self, index: int) -> None:
-        plan = SCAN_PLANS[index]
+        plan = regions.active().scan_plans[index]
         if plan.key == self._scan_plan.key:
             return
         if self._t6_timer.isActive():
             self.t6_button.setChecked(False)
         self._save_checks()
+        self._show_plan(plan)
+
+    def _show_plan(self, plan: ScanPlan) -> None:
         self._scan_plan = plan
         self._t6 = list(plan.windows)
         self._t6_index = -1
@@ -609,7 +640,7 @@ class SweepPanel(QtCore.QObject):
 
     def select_plan(self, key: str) -> None:
         """Choisit un plan automatique par sa clé (« T6 » ou « 4G5G »)."""
-        i = next(k for k, p in enumerate(SCAN_PLANS) if p.key == key)
+        i = next(k for k, p in enumerate(regions.active().scan_plans) if p.key == key)
         self.plan_box.setCurrentIndex(i)
 
     def _select_t6(self, index: int) -> None:
@@ -757,8 +788,8 @@ class SweepPanel(QtCore.QObject):
         self.display_box.setCurrentIndex(int(s.value("sweep/display", 0)))
         self.y_low.setValue(int(s.value("sweep/y_low", -100)))
         self.y_high.setValue(int(s.value("sweep/y_high", -10)))
-        key = str(s.value("sweep/plan", SCAN_PLANS[0].key))
-        if any(p.key == key for p in SCAN_PLANS):
+        key = str(s.value("sweep/plan", "T6"))
+        if any(p.key == key for p in regions.active().scan_plans):
             self.select_plan(key)
 
     def save_settings(self, s: QtCore.QSettings) -> None:

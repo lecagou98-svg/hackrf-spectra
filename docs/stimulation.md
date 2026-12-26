@@ -6,7 +6,8 @@ depuis la version 0.14.0).
 
 Toutes les émissions radio de ce menu sont **visibles** (bandeau rouge « ÉMISSION EN COURS »
 pendant qu'elles durent), **bornées dans le code** aux bandes libres, ampli RF coupé, et
-**notées** dans `stimulations.csv`. Le logiciel n'a aucune émission cachée ni automatique.
+**notées** dans `stimulations.csv`. Elles sont **refusées hors de la région France** (menu
+« Région », voir [regions.md](regions.md)) : leurs limites sont celles de l'Arcep. Le logiciel n'a aucune émission cachée ni automatique.
 
 Un objet caché peut rester silencieux pendant tout le contrôle : il n'émet que lorsqu'il
 « entend » quelque chose. La stimulation provoque ce réveil pendant que le balayage tourne,

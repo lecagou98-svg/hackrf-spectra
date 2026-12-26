@@ -6,6 +6,9 @@ donne toutes les signatures compatibles, ce qui a pesé dans le score, le point 
 vérifier en OSE et la source. Dans un relevé de mission, la meilleure ressemblance est
 ajoutée au commentaire du signal (repris par Intelliris).
 
+La bibliothèque suit la région choisie dans le menu « Région ». Ce document décrit celle de la
+France ; pour les autres régions, voir [regions.md](regions.md).
+
 ## Ce que la ressemblance ne fait pas
 
 - Elle **ne classe jamais un signal comme légitime** et ne change ni la couleur, ni la

@@ -1,5 +1,7 @@
 """Plan de bandes indicatif (France) et plan de balayage de la fiche T6.
 
+Autres régions et recherche d'une bande : ``regions.py``.
+
 Les limites viennent des bandes 3GPP/ETSI usuelles et des valeurs citées dans le
 guide TSCM de l'utilisateur. Elles sont INDICATIVES : la référence
 réglementaire est le Tableau national de répartition des bandes de fréquences
@@ -62,16 +64,6 @@ FRENCH_BANDS: tuple[Band, ...] = (
     Band(5725.0, 5875.0, "ISM / SRD 5,8 GHz", "émetteurs vidéo analogiques, FPV"),
     Band(5945.0, 6425.0, "Wi-Fi 6E (UE)", "limite haute du HackRF : 6 GHz"),
 )
-
-
-def bands_at(mhz: float) -> list[Band]:
-    """Bandes contenant ``mhz``, de la plus étroite à la plus large."""
-    return sorted((b for b in FRENCH_BANDS if b.contains(mhz)), key=lambda b: b.width_mhz)
-
-
-def band_name(hz: float) -> str:
-    found = bands_at(hz / 1e6)
-    return found[0].name if found else ""
 
 
 @dataclass(frozen=True)

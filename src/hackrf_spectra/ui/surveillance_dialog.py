@@ -25,7 +25,7 @@ from typing import Callable, Optional
 from PySide6 import QtCore, QtWidgets
 
 from ..hw import discretion, power
-from ..mission.surveillance import (DISCREET_LOCK_DELAY_S, DISCREET_SCREEN_DELAY_S, DWELL_CHOICES_S, HOLD_AHEAD_S, MIN_SLEEP_S, PLAN_ALL, PLAN_LABELS, POWER_AWAKE,
+from ..mission.surveillance import (DISCREET_LOCK_DELAY_S, DISCREET_SCREEN_DELAY_S, DWELL_CHOICES_S, HOLD_AHEAD_S, MIN_SLEEP_S, PLAN_ALL, plan_labels, POWER_AWAKE,
                                     POWER_SLEEP, WAKE_AHEAD_S, Schedule, SurveillanceConfig, append_journal,
                                     format_duration, format_when, window_bin_hz)
 
@@ -169,7 +169,7 @@ class SurveillanceController(QtCore.QObject):
 
     @staticmethod
     def _describe(cfg: SurveillanceConfig) -> str:
-        text = (f"{PLAN_LABELS[cfg.plan]} ; {format_duration(cfg.dwell_s)} par fenêtre ; "
+        text = (f"{plan_labels()[cfg.plan]} ; {format_duration(cfg.dwell_s)} par fenêtre ; "
                 f"premier contrôle {format_duration(cfg.first_delay_s)} après la référence")
         if cfg.repeat:
             text += f" ; puis toutes les {format_duration(cfg.interval_s)} jusqu'au {format_when(cfg.end_ts)}"
@@ -420,8 +420,7 @@ class SurveillanceDialog(QtWidgets.QDialog):
         self.antenna_box.setEditable(True)
         form.addRow("Antenne", self.antenna_box)
         self.plan_box = QtWidgets.QComboBox()
-        for key, label in PLAN_LABELS.items():
-            self.plan_box.addItem(label, key)
+        self.region_changed()
         form.addRow("Bandes", self.plan_box)
         self.dwell_box = QtWidgets.QComboBox()
         for s in DWELL_CHOICES_S:
@@ -528,6 +527,16 @@ class SurveillanceDialog(QtWidgets.QDialog):
         self.test_wake_button.clicked.connect(self._on_test_wake)
 
     # -- réglages ------------------------------------------------------------------------
+    def region_changed(self) -> None:
+        """Libellés des plans de la région choisie (mêmes clés, donc même choix)."""
+        key = self.plan_box.currentData()
+        self.plan_box.blockSignals(True)
+        self.plan_box.clear()
+        for k, label in plan_labels().items():
+            self.plan_box.addItem(label, k)
+        self.plan_box.setCurrentIndex(max(0, self.plan_box.findData(key)))
+        self.plan_box.blockSignals(False)
+
     def fill_from_mission(self) -> None:
         panel = self.controller.main.mission
         current = self.zone_box.currentText() or panel.zone_box.currentText()

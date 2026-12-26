@@ -17,7 +17,7 @@ import numpy as np
 import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from ..dsp.antenna_test import (AMBIENT_BANDS, FAIR, GOOD, NO_GAIN, NOT_MEASURED, POOR, UNKNOWN, WITNESS_NAME,
+from ..dsp.antenna_test import (ambient_bands, FAIR, GOOD, NO_GAIN, NOT_MEASURED, POOR, UNKNOWN, WITNESS_NAME,
                                 Accumulator, Measurement, Result, analyse, relative_gains, smoothed)
 from ..mission.antennas import AntennaProfile, AntennaStore, GainBand
 
@@ -150,11 +150,8 @@ class AntennaTestWindow(QtWidgets.QDialog):
         self.plot.setLabel("left", "Niveau maximum (dB)")
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.plot.addLegend(offset=(10, 10))
-        for b in AMBIENT_BANDS:
-            region = pg.LinearRegionItem((b.low_mhz, b.high_mhz), movable=False,
-                                         brush=pg.mkBrush(255, 255, 255, 18), pen=pg.mkPen(None))
-            region.setZValue(-10)
-            self.plot.addItem(region)
+        self._band_items: list = []
+        self._draw_bands()
         split.addWidget(self.plot)
         self.table = QtWidgets.QTableWidget()
         self.table.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
@@ -191,6 +188,22 @@ class AntennaTestWindow(QtWidgets.QDialog):
         self._refresh()
 
     # -- mesure -------------------------------------------------------------------------------
+    def _draw_bands(self) -> None:
+        for item in self._band_items:
+            self.plot.removeItem(item)
+        self._band_items = []
+        for b in ambient_bands():
+            item = pg.LinearRegionItem((b.low_mhz, b.high_mhz), movable=False,
+                                       brush=pg.mkBrush(255, 255, 255, 18), pen=pg.mkPen(None))
+            item.setZValue(-10)
+            self.plot.addItem(item)
+            self._band_items.append(item)
+
+    def region_changed(self) -> None:
+        """Mêmes mesures, reclassées avec les bandes de la nouvelle région."""
+        self._draw_bands()
+        self._refresh()
+
     def _on_prepare(self) -> None:
         self.status.setText(self._prepare() or "Balayage préparé.")
 
@@ -318,9 +331,10 @@ class AntennaTestWindow(QtWidgets.QDialog):
         antennas = r.antennas if r is not None else []
         self.table.clear()
         self.table.setColumnCount(1 + len(antennas))
-        self.table.setRowCount(len(AMBIENT_BANDS))
+        bands = ambient_bands()
+        self.table.setRowCount(len(bands))
         self.table.setHorizontalHeaderLabels(["Bande (émetteurs ambiants)"] + antennas)
-        for i, band in enumerate(AMBIENT_BANDS):
+        for i, band in enumerate(bands):
             label = f"{band.name}\n{band.low_mhz:g}–{band.high_mhz:g} MHz".replace(".", ",")
             self.table.setItem(i, 0, QtWidgets.QTableWidgetItem(label))
             for j, a in enumerate(antennas, 1):

@@ -18,8 +18,8 @@ import pyqtgraph as pg
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from ..dsp.pc_noise import (BAD, CLEAN, CONDITION_NAMES, CPU_LOADED, LIGHT, NOT_MEASURED, REFERENCE,
-                            WATCHED_BANDS, Accumulator, CpuLoad, Measurement, Result, analyse, difference_curve,
-                            fmt_db, fmt_mhz, instructions, is_reference, power_source)
+                            Accumulator, CpuLoad, Measurement, Result, analyse, difference_curve,
+                            fmt_db, fmt_mhz, instructions, is_reference, power_source, watched_bands)
 
 DEFAULT_DURATION_S = 30
 SWEEP_LOW_MHZ, SWEEP_HIGH_MHZ, SWEEP_BIN_HZ = 1, 6000, 1_000_000
@@ -226,6 +226,10 @@ class PcNoiseWindow(QtWidgets.QDialog):
         return p
 
     # -- mesure -------------------------------------------------------------------------------
+    def region_changed(self) -> None:
+        """Mêmes mesures, reclassées avec les bandes de la nouvelle région."""
+        self._refresh()
+
     def _on_prepare(self) -> None:
         self.status.setText(self._prepare() or "Balayage préparé.")
 
@@ -379,9 +383,10 @@ class PcNoiseWindow(QtWidgets.QDialog):
         conds = r.conditions if r is not None and r.reference else []
         self.table.clear()
         self.table.setColumnCount(1 + len(conds))
-        self.table.setRowCount(len(WATCHED_BANDS))
+        bands = watched_bands()
+        self.table.setRowCount(len(bands))
         self.table.setHorizontalHeaderLabels(["Bande surveillée"] + conds)
-        for i, band in enumerate(WATCHED_BANDS):
+        for i, band in enumerate(bands):
             label = f"{band.name}\n{band.low_mhz:g}–{band.high_mhz:g} MHz".replace(".", ",")
             self.table.setItem(i, 0, QtWidgets.QTableWidgetItem(label))
             for j, c in enumerate(conds, 1):

@@ -5,7 +5,7 @@ import os
 import numpy as np
 import pytest
 
-from hackrf_spectra.dsp.antenna_test import (AMBIENT_BANDS, FAIR, GOOD, NO_GAIN, POOR, UNKNOWN, WITNESS_NAME,
+from hackrf_spectra.dsp.antenna_test import (ambient_bands, FAIR, GOOD, NO_GAIN, POOR, UNKNOWN, WITNESS_NAME,
                                              Accumulator, Measurement, analyse, band_level, relative_gains)
 
 FREQS = np.arange(70e6, 6000e6, 1e6) + 0.5e6
@@ -13,7 +13,7 @@ GAINS = {"lna_db": 32, "vga_db": 20, "amp": False}
 
 
 def _band(name_start):
-    return next(b for b in AMBIENT_BANDS if b.name.startswith(name_start))
+    return next(b for b in ambient_bands() if b.name.startswith(name_start))
 
 
 def _measure(name, gain_by_band, seed, gains=GAINS):
@@ -23,7 +23,7 @@ def _measure(name, gain_by_band, seed, gains=GAINS):
     db = -70 + rng.normal(0, 0.5, FREQS.size)
     f = FREQS / 1e6
     em = np.random.default_rng(99)
-    for band in AMBIENT_BANDS:
+    for band in ambient_bands():
         sel = np.flatnonzero((f >= band.low_mhz) & (f <= band.high_mhz))
         on = sel[em.random(sel.size) < 0.3]
         if band.name.startswith("Wi-Fi 5 GHz (haut)"):
@@ -47,10 +47,10 @@ def blade():
 
 
 def test_ambient_bands_are_downlinks_and_broadcast():
-    names = [b.name for b in AMBIENT_BANDS]
+    names = [b.name for b in ambient_bands()]
     assert "Radio FM" in names and "TNT" in names and "DECT" in names
     assert not any("montant" in n for n in names)
-    assert [b.low_mhz for b in AMBIENT_BANDS] == sorted(b.low_mhz for b in AMBIENT_BANDS)
+    assert [b.low_mhz for b in ambient_bands()] == sorted(b.low_mhz for b in ambient_bands())
 
 
 def test_band_level_finds_emitters_and_floor():
@@ -139,7 +139,7 @@ def test_window_measures_exports_and_saves_profiles(app, tmp_path):
         w._on_tick()
         assert not w.measuring
     assert [m.antenna for m in w.measures] == [WITNESS_NAME, "Télescopique", "Lame 2,4/5"]
-    assert w.table.columnCount() == 3 and w.table.rowCount() == len(AMBIENT_BANDS)
+    assert w.table.columnCount() == 3 and w.table.rowCount() == len(ambient_bands())
     assert "reçoit bien" in w.summary.text()
 
     path = w.export()

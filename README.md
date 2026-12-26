@@ -247,6 +247,7 @@ Organisation du code :
 | `src/hackrf_spectra/dsp/sweep.py` | Balayage natif : plan, décodage des blocs, assemblage |
 | `src/hackrf_spectra/dsp/detection.py` | Plancher de bruit, détection, suivi, persistance |
 | `src/hackrf_spectra/dsp/bandplan.py` | Plan de bandes français indicatif, plan T6 |
+| `src/hackrf_spectra/dsp/regions.py`, `region_data.py` | Région active et plans des autres régions |
 | `src/hackrf_spectra/dsp/signatures.py` | Bibliothèque de signatures (« Ressemble à ») |
 | `src/hackrf_spectra/hw/sweep_source.py` | Sources de balayage HackRF et simulée |
 | `src/hackrf_spectra/io/sweep_csv.py` | Lecture/écriture CSV au format `hackrf_sweep` |
@@ -310,6 +311,13 @@ Organisation du code :
 - La détection compare chaque case au niveau médian du bruit local. Avec des cases
   fines, le seuil est relevé automatiquement pour que le bruit seul ne déclenche pas
   (valeur affichée dans le panneau).
+
+### Plans de bandes par région
+
+Menu « Région » : France, Europe (CEPT), États-Unis, Japon, Chine continentale, Corée du Sud,
+Singapour. Le choix change les noms de bandes, « Ressemble à », les préréglages et les plans de
+balayage ; il est enregistré dans la mission. L'émission radio n'est possible qu'en région France.
+Plans indicatifs, sources et limites : [docs/regions.md](docs/regions.md).
 
 ### Mission OSE
 

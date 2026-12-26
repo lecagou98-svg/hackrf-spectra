@@ -28,28 +28,21 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from .bandplan import Band, FRENCH_BANDS
+from . import regions
+from .bandplan import Band
 
 WITNESS_NAME = "Sans antenne (témoin)"
 
-# Bandes où un émetteur fixe émet en permanence presque partout en France (radiodiffusion,
-# voies descendantes des relais, DECT et Wi-Fi des bâtiments). Les voies montantes et l'ISM
-# 433/868 n'émettent que de temps en temps : inutilisables pour juger une antenne.
-_AMBIENT_NAMES = (
-    "Radio FM", "TNT", "LTE 700 descendant (B28)", "LTE 800 descendant (B20)", "GSM 900 descendant",
-    "DCS 1800 / LTE 1800 descendant", "DECT", "UMTS / LTE 2100 descendant", "ISM 2,4 GHz (Wi-Fi, Bluetooth)",
-    "LTE 2600 descendant (B7)", "5G 3,5 GHz (n78)", "Wi-Fi 5 GHz (bas)", "Wi-Fi 5 GHz (haut)",
-)
-DAB = Band(174.0, 240.0, "DAB+ (bande III)", "radio numérique, multiplex de 1,5 MHz")
 
+def ambient_bands() -> tuple[Band, ...]:
+    """Bandes de la région où un émetteur fixe émet en permanence presque partout.
 
-def _ambient_bands() -> tuple[Band, ...]:
-    by_name = {b.name: b for b in FRENCH_BANDS}
-    bands = [by_name[n] for n in _AMBIENT_NAMES] + [DAB]
-    return tuple(sorted(bands, key=lambda b: b.low_mhz))
+    Radiodiffusion, voies descendantes des relais, téléphones sans fil et Wi-Fi des bâtiments.
+    Les voies montantes et les télécommandes n'émettent que de temps en temps : inutilisables
+    pour juger une antenne.
+    """
+    return regions.active().ambient_bands
 
-
-AMBIENT_BANDS: tuple[Band, ...] = _ambient_bands()
 
 # Seuils de classement (dB)
 VISIBLE_SNR_DB = 6.0      # un émetteur ambiant est « visible » à 6 dB au-dessus du bruit
@@ -207,8 +200,9 @@ def same_gains(measures: Sequence[Measurement]) -> bool:
     return len({tuple(sorted(m.gains.items())) for m in measures}) <= 1
 
 
-def analyse(measures: Sequence[Measurement], bands: Sequence[Band] = AMBIENT_BANDS) -> Result:
+def analyse(measures: Sequence[Measurement], bands: Optional[Sequence[Band]] = None) -> Result:
     """Classe chaque antenne dans chaque bande. La dernière mesure d'une même antenne compte."""
+    bands = ambient_bands() if bands is None else bands
     latest: dict[str, Measurement] = {}
     for m in measures:
         latest[m.antenna] = m
@@ -250,7 +244,7 @@ def analyse(measures: Sequence[Measurement], bands: Sequence[Band] = AMBIENT_BAN
                   witness.antenna if witness is not None else None, warnings)
 
 
-def relative_gains(reference: Measurement, other: Measurement, bands: Sequence[Band] = AMBIENT_BANDS,
+def relative_gains(reference: Measurement, other: Measurement, bands: Optional[Sequence[Band]] = None,
                    min_snr_db: float = GOOD_SNR_DB) -> list[tuple[Band, float, int]]:
     """Gain de ``other`` par rapport à ``reference`` dans chaque bande ambiante exploitable.
 
@@ -260,6 +254,7 @@ def relative_gains(reference: Measurement, other: Measurement, bands: Sequence[B
     """
     if reference.freqs_hz.shape != other.freqs_hz.shape or not np.allclose(reference.freqs_hz, other.freqs_hz):
         raise ValueError("les deux mesures n'ont pas la même plage : refaites-les avec le même balayage")
+    bands = ambient_bands() if bands is None else bands
     out = []
     f = reference.freqs_hz / 1e6
     for band in bands:

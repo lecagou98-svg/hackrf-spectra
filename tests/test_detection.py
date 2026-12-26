@@ -1,7 +1,8 @@
 import numpy as np
 import pytest
 
-from hackrf_spectra.dsp.bandplan import FRENCH_BANDS, PRESETS, SCAN_PLANS, band_name, complement_windows, t6_windows
+from hackrf_spectra.dsp.bandplan import FRENCH_BANDS, PRESETS, SCAN_PLANS, complement_windows, t6_windows
+from hackrf_spectra.dsp.regions import REGIONS
 from hackrf_spectra.dsp.detection import Persistence, SignalTracker, detect, noise_floor
 from hackrf_spectra.dsp.sweep import SweepPlan
 
@@ -71,6 +72,7 @@ def test_persistence_decay():
 
 
 def test_band_plan_lookup():
+    band_name = REGIONS["FR"].band_name
     assert band_name(433.92e6) == "ISM 433 MHz"
     assert band_name(897.4e6).startswith("GSM 900 montant")
     assert band_name(1890e6) == "DECT"
