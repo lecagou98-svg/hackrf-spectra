@@ -25,6 +25,7 @@ from typing import Callable, Optional
 
 from PySide6 import QtCore, QtWidgets
 
+from ..dsp import regions
 from ..dsp.stimulus import (KIND_FILE, KIND_TONE, KINDS, SEQUENCE_HELP, SEQUENCE_PRESETS, SequenceGenerator,
                             StimulusGenerator, StimulusSettings, describe_sequence, parse_sequence,
                             sequence_duration_s)
@@ -142,6 +143,7 @@ class StimulationDialog(QtWidgets.QDialog):
         self.tabs.addTab(self._build_flipper_tab(), "Flipper")
         self.tabs.addTab(self._build_beacon_tab(), "Balise M5StickC / ESP32")
         self.tabs.currentChanged.connect(self._on_tab)
+        self.region_changed()
         lay = QtWidgets.QVBoxLayout(self)
         lay.addWidget(self.tx_header)
         lay.addWidget(self.tabs)
@@ -368,6 +370,10 @@ class StimulationDialog(QtWidgets.QDialog):
         self.consent_check.setChecked(False)
         self.consent_check.toggled.connect(self._update_carrier_buttons)
         lay.addWidget(self.consent_check)
+        self.region_label = QtWidgets.QLabel()
+        self.region_label.setWordWrap(True)
+        self.region_label.setStyleSheet("color: #ffb74d; font-weight: bold;")
+        lay.addWidget(self.region_label)
         self.tx_banner = QtWidgets.QLabel("")
         self.tx_banner.setStyleSheet("QLabel { background: #c62828; color: white; font-weight: bold; "
                                      "padding: 4px; }")
@@ -377,6 +383,19 @@ class StimulationDialog(QtWidgets.QDialog):
 
     def _on_tab(self, index: int) -> None:
         self.tx_header.setVisible(index in TX_TABS or self._any_emission())
+
+    def region_changed(self) -> None:
+        """Hors de France, l'autorisation d'émettre est retirée et ne peut pas être cochée."""
+        problem = regions.tx_problem()
+        self.region_label.setText(problem)
+        self.region_label.setVisible(bool(problem))
+        if problem:
+            self.consent_check.setChecked(False)
+        self.consent_check.setEnabled(not problem)
+
+    @property
+    def transmitting(self) -> bool:
+        return self._any_emission()
 
     def _any_emission(self) -> bool:
         return (self._tx_busy() or (self.flipper_tx is not None and self.flipper_tx.active)

@@ -11,7 +11,7 @@ Règle de surveillance : quand l'opérateur déclare une pièce **sans télépho
 téléphone voisin peut déclencher l'alerte : comparer le niveau à l'intérieur et à
 l'extérieur de la pièce, puis localiser.
 
-Sources (France métropolitaine) :
+Sources (France métropolitaine ; autres régions : ``region_data.py``) :
 
 - Arcep, attributions de fréquences aux opérateurs mobiles en métropole : 700 MHz
   (703–733 / 758–788), 800 MHz (832–862 / 791–821), 900 MHz (880–915 / 925–960),
@@ -51,15 +51,6 @@ UPLINK_BANDS: tuple[UplinkBand, ...] = (
     UplinkBand(1920.0, 1980.0, "2,1 GHz montant (B1)", "3G/4G/5G"),
     UplinkBand(2500.0, 2570.0, "2,6 GHz montant (B7)", "4G"),
 )
-
-
-def uplink_band(freq_hz: float) -> Optional[UplinkBand]:
-    """Voie montante contenant ``freq_hz`` (None hors des voies montantes)."""
-    mhz = freq_hz / 1e6
-    for b in UPLINK_BANDS:
-        if b.contains(mhz):
-            return b
-    return None
 
 
 def uplink_text(band: UplinkBand) -> str:

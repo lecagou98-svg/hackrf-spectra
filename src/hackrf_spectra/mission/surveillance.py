@@ -20,7 +20,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
-from ..dsp.bandplan import SCAN_PLANS, PlanWindow
+from ..dsp import regions
+from ..dsp.bandplan import PlanWindow
 
 JOURNAL_NAME = "surveillance.csv"
 
@@ -31,13 +32,6 @@ JOURNAL_NAME = "surveillance.csv"
 PLAN_ALL = "TOUT"
 PLAN_OVERVIEW = "LARGE"
 OVERVIEW_WINDOW = PlanWindow("Vue d'ensemble", 1, 6000)
-PLAN_LABELS = {
-    PLAN_ALL: "Toutes les bandes à risque : fiche T6 + complément 4G/5G (36 fenêtres)",
-    "T6": "Fiche T6 seule (22 fenêtres)",
-    "4G5G": "Complément 4G/5G et Wi-Fi 5 GHz seul (14 fenêtres)",
-    "MONTANT": "Voies montantes seules : téléphones et modules cellulaires (17 fenêtres)",
-    PLAN_OVERVIEW: "Vue d'ensemble 1–6000 MHz (1 fenêtre, cases de 250 kHz)",
-}
 DWELL_CHOICES_S = (10, 20, 30, 60, 120)
 DEFAULT_DWELL_S = 30  # durée d'une empreinte de référence par fenêtre dans la fiche T6
 
@@ -56,10 +50,25 @@ DISCREET_LOCK_DELAY_S = 15
 DISCREET_SCREEN_DELAY_S = 3
 
 
+def plan_labels() -> dict[str, str]:
+    """Plans proposés dans la région choisie, avec leur nombre de fenêtres."""
+    region = regions.active()
+    n = {p.key: len(p.windows) for p in region.scan_plans}
+    base = "Fiche T6" if region.key == regions.DEFAULT_KEY else f"Base T6 adaptée ({region.name})"
+    return {
+        PLAN_ALL: f"Toutes les bandes à risque : {base[0].lower() + base[1:]} + complément 4G/5G "
+                  f"({n['T6'] + n['4G5G']} fenêtres)",
+        "T6": f"{base} seule ({n['T6']} fenêtres)",
+        "4G5G": f"Complément 4G/5G et Wi-Fi 5 GHz seul ({n['4G5G']} fenêtres)",
+        "MONTANT": f"Voies montantes seules : téléphones et modules cellulaires ({n['MONTANT']} fenêtres)",
+        PLAN_OVERVIEW: "Vue d'ensemble 1–6000 MHz (1 fenêtre, cases de 250 kHz)",
+    }
+
+
 def plan_windows(key: str) -> list[PlanWindow]:
     if key == PLAN_OVERVIEW:
         return [OVERVIEW_WINDOW]
-    plans = {p.key: list(p.windows) for p in SCAN_PLANS}
+    plans = {p.key: list(p.windows) for p in regions.active().scan_plans}
     if key == PLAN_ALL:
         return plans["T6"] + plans["4G5G"]
     if key not in plans:

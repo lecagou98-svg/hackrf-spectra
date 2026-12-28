@@ -24,6 +24,8 @@ import threading
 import time
 from typing import Callable, Optional
 
+from ..dsp import regions
+
 BEACON_FORMAT = "hackrf-spectra-balise"
 MODES = (("Wi-Fi 2,4 GHz (point d'accès OSE-TEST)", "WIFI"), ("Bluetooth (annonces OSE-TEST)", "BLE"),
          ("Wi-Fi 2,4 GHz et Bluetooth", "TOUT"),
@@ -88,6 +90,8 @@ class BeaconController:
             raise BeaconError(f"écriture impossible : {exc}") from exc
 
     def start(self, mode: str, minutes: int) -> None:
+        if regions.tx_problem():
+            raise BeaconError(regions.tx_problem())
         cmd = beacon_command(mode, minutes)
         if mode in MODES_5GHZ and not self.has_5ghz:
             raise BeaconError("Ce boîtier n'émet pas en 5 GHz : il faut une carte ESP32-C5 avec le firmware "

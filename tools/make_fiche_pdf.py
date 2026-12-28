@@ -5,6 +5,8 @@ version du logiciel, puisque l'en-tête de la fiche cite la version) :
 
     python tools/make_fiche_pdf.py
 
+Un autre document s'imprime de la même façon : ``python tools/make_fiche_pdf.py SOURCE.md SORTIE.pdf``.
+
 Seul PySide6, déjà nécessaire au logiciel, est utilisé : la commande marche aussi sous
 Windows dans « radioconda Prompt ». Le PDF porte dans ses métadonnées (champ « Creator »)
 l'empreinte SHA-256 du Markdown dont il est issu : les tests vérifient que le PDF livré
@@ -59,6 +61,7 @@ def build(source: Path = SOURCE, output: Path = OUTPUT) -> int:
     markdown = source.read_text(encoding="utf-8")
     title = markdown.splitlines()[0].lstrip("# ").strip()
     version = software_version()
+    footer_title = "Fiche de déroulé OSE" if source == SOURCE else title
 
     tmp = QtGui.QTextDocument()
     tmp.setMarkdown(markdown)
@@ -100,7 +103,7 @@ def build(source: Path = SOURCE, output: Path = OUTPUT) -> int:
             painter.setPen(QtGui.QColor("#666666"))
             painter.drawText(QtCore.QRectF(0, body_h, rect.width(), footer_h),
                              QtCore.Qt.AlignHCenter | QtCore.Qt.AlignBottom,
-                             f"Fiche de déroulé OSE, HackRF Spectra v{version} · page {index + 1}/{pages}")
+                             f"{footer_title}, HackRF Spectra v{version} · page {index + 1}/{pages}")
     finally:
         painter.end()
     return pages

@@ -4,7 +4,8 @@ import json
 
 import pytest
 
-from hackrf_spectra.dsp.uplink import UPLINK_BANDS, uplink_band
+from hackrf_spectra.dsp.regions import REGIONS
+from hackrf_spectra.dsp.uplink import UPLINK_BANDS
 from hackrf_spectra.inventory.model import Device, DeviceWhitelistEntry
 from hackrf_spectra.inventory.pistes import (CAMERA, MODULE_CELL, MODULE_IOT, TRACEUR, ble_piste, is_separated_tracker,
                                              name_piste, parse_adv, service_owner, vendor_piste)
@@ -138,6 +139,7 @@ def test_tracker_alarm_without_reference(tmp_path):
 
 # -- voies montantes -----------------------------------------------------------------------------
 def test_uplink_bands_are_terminal_only():
+    uplink_band = REGIONS["FR"].uplink_band
     assert uplink_band(850e6).name.startswith("800") and uplink_band(1750e6).name.startswith("1800")
     assert uplink_band(878e6).techno == "GSM-R"
     for down in (770e6, 806e6, 940e6, 1840e6, 2140e6, 2650e6, 3600e6):

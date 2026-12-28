@@ -44,7 +44,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Optional, Sequence
 
-from ..dsp.uplink import uplink_band, uplink_text
+from ..dsp import regions
+from ..dsp.uplink import uplink_text
 from ..hw.subghz_id import classify as classify_subghz, kind_label as subghz_kind
 from ..inventory.model import TECHNO_SHORT, Device
 from ..inventory.pistes import is_separated_tracker
@@ -237,7 +238,7 @@ def build_timeline(mission, zone: str, margin_db: float = DEFAULT_MARGIN_DB,
     events += _flipper_sweep_events(mission, zone, cutoff, margin_db)
     events.sort(key=lambda e: (e.t, e.source, e.label))
     _mark_first(events)
-    _mark_uplink(events, since)
+    _mark_uplink(events, since, regions.get(getattr(mission, "region", None)))
     _mark_alarm_first(events)
     tl.events = events
     return tl
@@ -252,14 +253,14 @@ def phone_free_since(mission, zone: str) -> Optional[float]:
     return None
 
 
-def _mark_uplink(events: list[TimelineEvent], since: Optional[float]) -> None:
+def _mark_uplink(events: list[TimelineEvent], since: Optional[float], region: regions.Region) -> None:
     """Alerte « voie montante » : émission de terminal mobile après la déclaration « sans téléphone »."""
     if since is None:
         return
     for e in events:
         if e.freq_hz is None or e.status == LEGITIME or e.kind not in ("Signal RF", "Sub-GHz niveau"):
             continue
-        band = uplink_band(e.freq_hz)
+        band = region.uplink_band(e.freq_hz)
         if band is None or (e.last if e.last is not None else e.t) < since:
             continue
         e.alarm = ALARM_UPLINK

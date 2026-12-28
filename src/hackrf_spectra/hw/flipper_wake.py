@@ -36,6 +36,7 @@ import threading
 import time
 from typing import Callable, Optional
 
+from ..dsp import regions
 from .wake_carrier import MAX_BURST_S, CarrierRefused, DutyLedger, FreeBand, band, band_for
 
 FLIPPER_BANDS = ("868.0", "869.4", "869.7")
@@ -52,6 +53,8 @@ def flipper_band_for(freq_hz: float) -> Optional[FreeBand]:
 
 
 def check_flipper_request(freq_hz: float, duration_s: float, ledger: DutyLedger) -> FreeBand:
+    if regions.tx_problem():
+        raise CarrierRefused(regions.tx_problem())
     b = flipper_band_for(freq_hz)
     if b is None:
         raise CarrierRefused(

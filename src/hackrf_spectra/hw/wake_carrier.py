@@ -33,6 +33,8 @@ import time
 from dataclasses import dataclass
 from typing import Callable, Iterable, Optional
 
+from ..dsp import regions
+
 MAX_BURST_S = 30.0
 DEFAULT_BURST_S = 5.0
 WINDOW_S = 3600.0               # période d'observation du coefficient d'utilisation
@@ -184,8 +186,16 @@ class CarrierRequest:
     keying: tuple[float, float] = KEYING_CONTINUOUS   # (allumé, éteint) en secondes ; (0, 0) = continu
 
 
+def _check_region() -> None:
+    """Les bandes de ce module sont celles de l'Arcep : refus si une autre région est choisie."""
+    problem = regions.tx_problem()
+    if problem:
+        raise CarrierRefused(problem)
+
+
 def check_request(req: CarrierRequest, ledger: DutyLedger) -> FreeBand:
     """Vérifie la demande ; renvoie la bande, ou lève ``CarrierRefused`` avec la raison."""
+    _check_region()
     b = band_for(req.freq_hz)
     if b is None:
         raise CarrierRefused(
@@ -276,6 +286,7 @@ class SweepPlan:
 
 def check_plan(plan: SweepPlan, ledger: DutyLedger) -> dict[str, float]:
     """Vérifie tout le balayage avant d'émettre ; renvoie le temps d'émission par bande."""
+    _check_region()
     steps = plan.steps()
     if not steps:
         raise CarrierRefused("Choisissez au moins une bande.")

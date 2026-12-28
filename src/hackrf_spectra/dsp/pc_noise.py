@@ -43,7 +43,8 @@ from typing import Optional, Sequence
 import numpy as np
 
 from .antenna_test import Accumulator, Measurement, same_gains  # noqa: F401  (réexporté pour la fenêtre)
-from .bandplan import Band, FRENCH_BANDS, band_name
+from . import regions
+from .bandplan import Band
 
 REFERENCE = "Référence (HackRF loin, batterie, repos)"
 REFERENCE_CHECK = "Référence (contrôle, refaite à la fin)"
@@ -116,10 +117,7 @@ def is_reference_check(name: str) -> bool:
 
 
 def watched_bands() -> tuple[Band, ...]:
-    return tuple(sorted((LOW_BAND,) + FRENCH_BANDS, key=lambda b: (b.low_mhz, b.high_mhz)))
-
-
-WATCHED_BANDS = watched_bands()
+    return tuple(sorted((LOW_BAND,) + regions.active().bands, key=lambda b: (b.low_mhz, b.high_mhz)))
 
 
 @dataclass
@@ -219,7 +217,7 @@ def fmt_db(x: float) -> str:
 def _band_label(hz: float) -> str:
     if LOW_BAND.contains(hz / 1e6):
         return LOW_BAND.name
-    return band_name(hz) or "hors bande listée"
+    return regions.active().band_name(hz) or "hors bande listée"
 
 
 def _variation(ref: Measurement, check: Optional[Measurement]) -> Optional[np.ndarray]:
@@ -247,8 +245,9 @@ def _group_lines(condition: str, freqs: np.ndarray, diff: np.ndarray, threshold:
     return lines
 
 
-def analyse(measures: Sequence[Measurement], bands: Sequence[Band] = WATCHED_BANDS) -> Result:
+def analyse(measures: Sequence[Measurement], bands: Optional[Sequence[Band]] = None) -> Result:
     """Compare chaque condition à la référence. La dernière mesure d'une même condition compte."""
+    bands = watched_bands() if bands is None else bands
     latest: dict[str, Measurement] = {}
     for m in measures:
         latest[m.antenna] = m

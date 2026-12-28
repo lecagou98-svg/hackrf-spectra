@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from hackrf_spectra.dsp.pc_noise import (BAD, CLEAN, CONDITION_NAMES, CPU_LOADED, HACKRF_NEAR, LIGHT, LOW_BAND,
-                                         ON_MAINS, REFERENCE, REFERENCE_CHECK, WATCHED_BANDS, CpuLoad, Measurement,
+                                         ON_MAINS, REFERENCE, REFERENCE_CHECK, watched_bands, CpuLoad, Measurement,
                                          analyse, difference_curve, power_source)
 
 FREQS = np.arange(1e6, 6000e6, 1e6) + 0.5e6
@@ -31,7 +31,7 @@ def _measure(name, seed, lines=(), rise=None, gains=GAINS, jitter=0.3):
 
 
 def _band(name):
-    return next(b for b in WATCHED_BANDS if b.name == name)
+    return next(b for b in watched_bands() if b.name == name)
 
 
 def test_clean_pc():

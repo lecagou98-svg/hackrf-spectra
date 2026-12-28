@@ -27,6 +27,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from ..dsp import regions
 from ..inventory.model import DEFAULT_WINDOW_S, DeviceWhitelistEntry, Inventory
 from .compare import WhitelistEntry
 from .intelliris import MAX_SIGNALS, MAX_SURVEYS, MAX_ZONE_CHARS, SURVEY_TYPES, MissionSheet, export_package, parse_mission_sheet
@@ -164,6 +165,8 @@ class Mission:
         self.previous: Optional[str] = None
         # Liste de contrôle par pièce : {zone en minuscules: {étape: {"etat", "le", "note"}}}.
         self.checklist: dict = {}
+        # Région (plan de bandes) des relevés : fixe les voies montantes surveillées.
+        self.region: str = regions.active().key
 
     # -- création / ouverture ----------------------------------------------------
     @classmethod
@@ -209,6 +212,7 @@ class Mission:
             m.client = data["client"].strip()
         m.previous = data.get("controlePrecedent") if isinstance(data.get("controlePrecedent"), str) else None
         m.checklist = data.get("listeControle") if isinstance(data.get("listeControle"), dict) else {}
+        m.region = regions.get(data.get("region")).key  # absente (avant la 0.26) : France
         (folder / SURVEYS_DIR).mkdir(exist_ok=True)
         return m
 
@@ -220,6 +224,7 @@ class Mission:
                 "fenetreAppareilsS": self.window_s,
                 "piecesSansTelephone": self.phone_free,
                 "client": self.client, "controlePrecedent": self.previous, "listeControle": self.checklist,
+                "region": self.region,
                 "releves": [asdict(s) for s in self.surveys]}
         tmp = self.folder / (STATE_NAME + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -10,6 +10,7 @@ import numpy as np
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import __version__, edition, portable
+from ..dsp import regions
 from ..dsp.spectrum import FFT_SIZES, WINDOWS, SpectrumConfig, SpectrumProcessor, frequency_axis, peak
 from ..fiche import fiche_path
 from ..hw.external_lna import (DEFAULT_GAIN_DB as LNA_DEFAULT_GAIN_DB, MAX_GAIN_DB as LNA_MAX_GAIN_DB,
@@ -72,6 +73,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self._sweep_source_factory = sweep_source_factory or self._default_sweep_factory
         self.sweep_source: Optional[SweepSource] = None
         self._settings = settings or portable.make_settings()
+        regions.set_active(str(self._settings.value("region", regions.DEFAULT_KEY)))
         self.source: Optional[Source] = None
         self.capture_path: Optional[str] = None
         self.processor = SpectrumProcessor()
@@ -453,6 +455,7 @@ class MainWindow(QtWidgets.QMainWindow):
         noise.triggered.connect(self.open_pc_noise)
         self._build_surveillance_menu()
         self._build_stimulation_menu()
+        self._build_region_menu()
         self._build_help_menu()
 
     def _build_surveillance_menu(self) -> None:
@@ -562,6 +565,76 @@ class MainWindow(QtWidgets.QMainWindow):
     def _locator_enable_hackrf(self) -> None:
         self.mode_box.setCurrentText(MODE_ZOOM)
         self.listen.enable_check.setChecked(True)
+
+    # -- région (plan de bandes) ---------------------------------------------------
+    def _build_region_menu(self) -> None:
+        """Menu « Région » : noms de bandes, plans de balayage et signatures du pays où l'on travaille."""
+        self.region_status = QtWidgets.QLabel()
+        self.region_menu = self.menuBar().addMenu("Région")
+        self._region_group = QtGui.QActionGroup(self)
+        self.region_actions: dict[str, QtGui.QAction] = {}
+        group = ""
+        for r in regions.REGIONS.values():
+            if r.group != group:
+                group = r.group
+                self.region_menu.addSection(group)
+            act = self.region_menu.addAction(r.name)
+            act.setCheckable(True)
+            act.triggered.connect(lambda _checked=False, k=r.key: self._ask_region(k))
+            self._region_group.addAction(act)
+            self.region_actions[r.key] = act
+        self._show_region()
+
+    def _show_region(self) -> None:
+        r = regions.active()
+        self.region_actions[r.key].setChecked(True)
+        self.region_status.setText(f"Région : {r.name}" + ("" if r.tx_allowed else " (émission radio bloquée)"))
+        self.region_status.setToolTip(r.note)
+
+    def _region_change_problem(self) -> str:
+        """Raison de ne pas changer de région maintenant ("" si rien ne s'y oppose)."""
+        if self.surveillance.active:
+            return "Arrêtez d'abord la surveillance automatique."
+        if self.mission.recording:
+            return "Terminez d'abord le relevé de mission en cours."
+        if self.stimulation is not None and self.stimulation.transmitting:
+            return "Arrêtez d'abord l'émission en cours."
+        return ""
+
+    def _ask_region(self, key: str) -> None:
+        if key == regions.active().key:
+            return
+        m = self.mission.mission
+        apply = True
+        if m is not None and m.surveys and not self._region_change_problem() and m.region != key:
+            answer = QtWidgets.QMessageBox.question(
+                self, "Région",
+                f"La mission « {m.name} » a déjà des relevés faits en région « {regions.get(m.region).name} ».\n"
+                f"La passer aussi en « {regions.get(key).name} » ? Ses alertes « téléphone en émission » seront "
+                "recalculées avec les bandes de cette région.",
+                QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No, QtWidgets.QMessageBox.No)
+            apply = answer == QtWidgets.QMessageBox.Yes
+        problem = self.set_region(key, apply)
+        if problem:
+            QtWidgets.QMessageBox.warning(self, "Région", problem)
+
+    def set_region(self, key: str, apply_to_mission: bool = True) -> str:
+        """Change de région ; renvoie la raison du refus ("" si c'est fait)."""
+        problem = self._region_change_problem()
+        if problem:
+            self._show_region()   # le menu a déjà coché la région demandée
+            return problem
+        r = regions.set_active(key)
+        self._settings.setValue("region", r.key)
+        self._show_region()
+        self.sweep.region_changed()
+        self.mission.region_changed(apply_to_mission)
+        self.timeline.poll(force=True)
+        for window in (self.surveillance_dialog, self.stimulation, self.antenna_test, self.pc_noise):
+            if window is not None:
+                window.region_changed()
+        self.statusBar().showMessage(f"Région : {r.name}. {r.note}", 15000)
+        return ""
 
     def _build_stimulation_menu(self) -> None:
         """Menu « Stimulation » : sons pour les micros VOX ; émissions HackRF dans les bandes libres."""
@@ -732,6 +805,7 @@ class MainWindow(QtWidgets.QMainWindow):
         sb.addWidget(self.peak_status)
         sb.addPermanentWidget(self.sat_status)
         sb.addPermanentWidget(self.surveillance_status)
+        sb.addPermanentWidget(self.region_status)
 
     # -- réglages persistants --------------------------------------------------
     def _load_settings(self) -> None:
@@ -1279,7 +1353,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
     def hackrf_tx_problem(self) -> str:
         """Raison d'interdire une émission du HackRF ("" si rien ne s'y oppose)."""
-        return LNA_TX_BLOCKED if self.ext_lna.enabled else ""
+        return regions.tx_problem() or (LNA_TX_BLOCKED if self.ext_lna.enabled else "")
 
     # -- boucle d'affichage ----------------------------------------------------
     def refresh(self) -> None:

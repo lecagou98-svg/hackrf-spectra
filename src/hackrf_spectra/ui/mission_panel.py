@@ -20,6 +20,7 @@ from typing import Callable, Optional
 from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import __version__, edition, portable
+from ..dsp import regions
 from ..inventory.model import DeviceWhitelistEntry, local_time
 from ..inventory.readers import TECHNO_LABELS, InventoryFileError, scanner_source
 from ..mission import history
@@ -328,6 +329,13 @@ class MissionPanel(QtCore.QObject):
         self.sweep._update_table()
         return mission
 
+    def region_changed(self, apply_to_mission: bool) -> None:
+        """Nouvelle région du logiciel, reportée ou non sur la mission ouverte."""
+        if self.mission is not None and apply_to_mission:
+            self.mission.region = regions.active().key
+            self.mission.save()
+        self._refresh_mission()
+
     def _refresh_mission(self) -> None:
         m = self.mission
         has = m is not None
@@ -354,6 +362,11 @@ class MissionPanel(QtCore.QObject):
         lines = [f"<b>{_html(m.name)}</b>"]
         if m.sheet is not None and edition.with_intelliris():
             lines.append(f"Dossier Intelliris {_html(m.sheet.dossier)}" + (f", {_html(m.sheet.lieu)}" if m.sheet.lieu else ""))
+        region, active = regions.get(m.region), regions.active()
+        lines.append(f"Région : {_html(region.name)}")
+        if region.key != active.key:
+            lines.append(f"<span style='color:#ffb74d'>⚠ Le logiciel est réglé sur « {_html(active.name)} » : "
+                         "bandes et plans ne sont pas ceux de cette mission (menu Région).</span>")
         lines.append(f"<small>{_html(str(m.folder))}</small>")
         self.mission_label.setText("<br>".join(lines))
         current = self.zone_box.currentText()

@@ -9,7 +9,7 @@ espion peut utiliser le DECT, le Wi-Fi ou le GSM comme n'importe quel appareil
 du commerce. Ce module ne modifie donc ni la liste blanche ni le statut
 « Comparaison » : il aide seulement à trier et à savoir quoi vérifier.
 
-Sources des plages de fréquences (France métropolitaine) :
+Sources des plages de fréquences (France métropolitaine ; autres régions : ``region_data.py``) :
 - ANFR, « Équipements de faible puissance – Liste des bandes de fréquences
   utilisables en France », édition AFP 2023 (Table-SRD_FR.pdf) : 27 MHz, 40 MHz,
   169 MHz, 433 MHz, 863–870 MHz, 2,4 GHz, 5 GHz, 5,8 GHz, 6 GHz.

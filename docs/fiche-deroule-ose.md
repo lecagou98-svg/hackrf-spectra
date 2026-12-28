@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 23, décembre 2026, pour HackRF Spectra v0.25.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 24, décembre 2026, pour HackRF Spectra v0.26.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -89,6 +89,9 @@ section 13.5 dit, pour votre PC, ce qu'il faut éviter (secteur, HackRF trop pr�
    « Nouvelle mission depuis une fiche Intelliris… », choisissez le fichier
    `fiche-mission-<dossier>.json`, puis l'emplacement du dossier **sur la clé chiffrée**.
 3. Les zones de la fiche apparaissent dans « Zone ». Une pièce absente peut être tapée à la main.
+
+**Mission hors de France :** choisissez d'abord la région dans le menu « Région », avant la
+première empreinte. Voir la section 5.4.
 
 ### Étape 2 : préparer la pièce
 
@@ -199,6 +202,9 @@ y retourner), utilisez la surveillance automatique : voir la section 12.
 
 ## 5. Plans de balayage
 
+Les sections 5.1 à 5.3 et les fiches de la section 6 donnent les fréquences **de France**. Pour un
+autre pays, voir la section 5.4.
+
 ### 5.1 Plan « Fiche T6 (22 fenêtres) »
 
 | Bande | Plage (MHz) | Fenêtres | Ce qu'on y cherche |
@@ -242,6 +248,50 @@ GSM/4G, traceurs cellulaires) : 703–733, 832–862, 876–915 (dont GSM-R 876�
 ferrées), 1710–1785, 1920–1980 et 2500–2570 MHz, en fenêtres de 20 MHz (25 kHz). À utiliser
 avec « Pièce sans téléphone actif » (6.1) et en surveillance automatique (« Voies montantes
 seules »). La 5G 3,5 GHz (TDD) n'en fait pas partie : relais et terminaux y partagent la bande.
+
+---
+
+### 5.4 Travailler hors de France : menu « Région »
+
+Le menu **Région** remplace les noms de bandes, les ressemblances, les préréglages et les trois
+plans de balayage. Régions disponibles : France, Europe (CEPT), États-Unis, Japon, Chine
+continentale, Corée du Sud, Singapour. Il n'existe pas de plan unique pour l'Asie.
+
+1. Ouvrez la mission, puis choisissez la région **avant la première empreinte**. Elle est
+   affichée en bas de la fenêtre et enregistrée dans la mission.
+2. Faites la référence et tous les contrôles avec la même région.
+3. Si le panneau « Mission OSE » affiche une différence de région, corrigez-la avant de balayer.
+
+| Pays | Téléphones et modules 2G à 5G, sous 1 GHz | Téléphones et modules, au-dessus de 1 GHz |
+| --- | --- | --- |
+| France | 703–733 ; 832–862 ; 880–915 | 1710–1785 ; 1920–1980 ; 2500–2570 |
+| États-Unis | 663–716 ; 776–787 ; 788–798 ; 817–849 ; 897,5–900,5 | 1695–1780 ; 1850–1920 ; 2305–2315 |
+| Japon | 715–748 ; 815–845 ; 900–915 | 1427,9–1462,9 ; 1710–1785 ; 1920–1980 |
+| Chine | 703–733 ; 824–835 ; 889–915 | 1710–1785 ; 1920–1965 |
+| Corée du Sud | 718–728 ; 824–849 ; 904–915 | 1710–1785 ; 1920–1980 ; 2500–2570 |
+| Singapour | 703–748 ; 880–915 | 1710–1785 ; 1920–1980 ; 2500–2570 |
+
+Autres appareils courants :
+
+| Pays | Télécommandes | Objets connectés | DECT (micros) | Wi-Fi, Bluetooth |
+| --- | --- | --- | --- | --- |
+| France | 433,05–434,79 | 863–870 | 1880–1900 | 2400–2483,5 |
+| États-Unis | 314–316 ; 433,05–434,79 | 902–928 | 1920–1930 | 2400–2483,5 |
+| Japon | 312–315,25 ; 433,05–434,79 | 915,9–929,7 | 1884,5–1915,7 | 2400–2497 |
+| Chine | 314–316 ; 430–432 ; 433,05–434,79 | 868–868,6 ; 920–925 | — | 2400–2483,5 |
+| Corée du Sud | 433,67–434,17 ; 447,26–447,99 | 917–923,5 | — | 2400–2483,5 |
+| Singapour | 312–316 ; 433,05–434,79 | 866–869 ; 920–925 | 1880–1900 | 2400–2483,5 |
+
+Fréquences en MHz. « — » : aucune bande de ce type dans le plan du logiciel, ce qui ne prouve pas
+qu'il n'y en a pas dans le pays.
+
+**Émission radio bloquée hors de France**, Europe comprise : le logiciel refuse les porteuses du
+HackRF et du Flipper et la balise M5StickC / ESP32, car leurs limites sont celles de l'Arcep. La
+stimulation par le son reste possible. Le logiciel ne connaît pas votre position : c'est le choix
+de la région qui active ce blocage.
+
+Ces plans sont **indicatifs** et n'ont pas été essayés sur place. Listes complètes, sources et
+points non confirmés : document « Plans de bandes par région » (`docs/regions.md`).
 
 ---
 
