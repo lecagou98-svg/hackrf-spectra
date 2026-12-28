@@ -60,7 +60,7 @@ WARNING_TEXT = (
     "de son usage. Le logiciel n'émet que dans les bandes libres des appareils de faible portée "
     "(décision Arcep n° 2014-1263 modifiée, ERC/REC 70-03), quelques secondes, en respectant le "
     "temps d'émission autorisé par heure : HackRF ampli RF coupé, au plus −13 dBm estimé ; "
-    "Flipper Zero en 868–870 MHz seulement ; balise M5StickC ou ESP32 en 2,4 GHz à puissance réduite. "
+    "Flipper Zero en 868–870 MHz seulement ; balise M5StickC ou ESP32 en 2,4 GHz (ou canal 36 en 5 GHz, ESP32-C5) à puissance réduite. "
     "Ce n'est pas un brouilleur : une seule raie. Ne l'utilisez qu'avec l'accord écrit du client, "
     "jamais près d'un équipement médical ou d'une alarme en service, et arrêtez si un appareil "
     "du client réagit mal.<br><b>Efficacité limitée :</b> une porteuse ne réveille que les objets "
@@ -1111,8 +1111,9 @@ class StimulationDialog(QtWidgets.QDialog):
         w = QtWidgets.QWidget()
         form = QtWidgets.QFormLayout(w)
         intro = QtWidgets.QLabel(
-            "Source de test 2,4 GHz connue : le M5StickC (firmware <i>m5stick-balise</i>, à téléverser à la "
-            "place du scanner) ou une carte ESP32 D1 Mini (firmware <i>esp32-balise</i>) crée un point d'accès Wi-Fi et/ou des annonces Bluetooth « OSE-TEST-xxxx », "
+            "Source de test connue : le M5StickC (firmware <i>m5stick-balise</i>, à téléverser à la "
+            "place du scanner), une carte ESP32 D1 Mini (<i>esp32-balise</i>) ou ESP32-C5 (<i>esp32c5-balise</i>, "
+            "seule à émettre aussi en Wi-Fi 5 GHz) crée un point d'accès Wi-Fi et/ou des annonces Bluetooth « OSE-TEST-xxxx », "
             "puissance réduite (Wi-Fi 2 dBm, Bluetooth 0 dBm), 1 à 30 min, LED rouge allumée pendant "
             "l'émission. Sert à vérifier que l'inventaire la retrouve (Pineapple pour le Wi-Fi, WiGLE pour le "
             "Bluetooth) et à s'entraîner au mode localisation. Notez ses adresses : ce n'est pas un appareil "
@@ -1191,7 +1192,7 @@ class StimulationDialog(QtWidgets.QDialog):
             return "connexion"
         if self.beacon.hello is None:
             self.beacon_status.setText("Le boîtier ne s'est pas présenté comme balise : vérifiez le firmware "
-                                       "(m5stick-balise ou esp32-balise) et le port.")
+                                       "(m5stick-balise, esp32-balise ou esp32c5-balise) et le port.")
             return "firmware"
         try:
             self.beacon.start(self.beacon_mode_box.currentData(), self.beacon_minutes_spin.value())

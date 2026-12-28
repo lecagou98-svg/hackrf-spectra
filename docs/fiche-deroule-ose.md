@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 22, décembre 2026, pour HackRF Spectra v0.24.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 23, décembre 2026, pour HackRF Spectra v0.25.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -384,8 +384,8 @@ reste en Wi-Fi vient d'un autre appareil (ou du voisinage, à vérifier par le n
 
 **Limite.** Le Wi-Fi 6E (5945–6425 MHz) n'est vu que jusqu'à 6000 MHz.
 
-**Identifier.** Le WiFi Pineapple (2,4 et 5 GHz), le Coconut et le M5StickC (2,4 GHz) donnent la
-liste des réseaux et appareils Wi-Fi (section 9).
+**Identifier.** Le WiFi Pineapple (2,4 GHz ; 5 GHz avec son module MK7AC), le Coconut et le M5StickC (2,4 GHz) et la carte
+ESP32-C5 (2,4 et 5 GHz, 9.9) donnent la liste des réseaux et appareils Wi-Fi (section 9).
 
 ### 6.6 Bluetooth et balises BLE (AirTag, SmartTag, Tile…)
 
@@ -528,10 +528,11 @@ de la réception.
 
 | Appareil | Ce qu'il apporte | Émet-il pendant l'usage ? | Quand l'utiliser | Essayé sur le vrai matériel |
 | --- | --- | --- | --- | --- |
-| WiFi Pineapple Mark VII (9.1) | Réseaux et appareils Wi-Fi 2,4 et 5 GHz | **Oui** (son Wi-Fi d'administration) | Juste **après** le relevé HackRF | **Oui** |
+| WiFi Pineapple Mark VII (9.1) | Réseaux et appareils Wi-Fi 2,4 GHz (5 GHz **seulement avec le module MK7AC** de Hak5) | **Oui** (son Wi-Fi d'administration) | Juste **après** le relevé HackRF | **Oui** |
 | Flipper Zero (9.2) | Niveau, décodage et balayage Sub-GHz (300–348, 387–464, 779–928 MHz) ; badges 125 kHz | Non, si son Bluetooth est coupé | **Pendant** le relevé, ou pour localiser | **Oui** (Sub-GHz, v0.8.5 et v0.9.0) ; badges à confirmer (non essayé, faute de badge 125 kHz) |
 | WiFi Coconut (9.3) | Appareils Wi-Fi 2,4 GHz, 14 canaux à la fois | Non (écoute passive) | **Pendant** le relevé | Pas encore |
 | M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | **Oui** (15/12/2026, v0.9.2) |
+| Carte ESP32-C5 (9.9) | Points d'accès Wi-Fi 2,4 **et 5 GHz**, appareils BLE | Non (firmware scanner) | **Pendant** le relevé | Pas encore (firmware compilé seulement) |
 | Téléphone avec WiGLE (9.5) | Wi-Fi et Bluetooth vus par le téléphone | **Oui** (le téléphone émet) | Juste **après** le relevé HackRF | Pas encore |
 | PortaPack seul, appli Capture (9.6) | Enregistrement d'un signal sur la carte SD, relu au bureau | Non | Sur le terrain sans PC, puis au bureau | Pas encore |
 
@@ -596,7 +597,7 @@ Champs de la fenêtre « Pineapple en direct » :
 | Mot de passe | celui du Pineapple (il n'est pas enregistré, à retaper à chaque fois) |
 | Zone | la même pièce que le relevé |
 | Durée du scan | 120 s conseillé (60 s au minimum) |
-| Bandes | « 2,4 et 5 GHz » |
+| Bandes | « 2,4 et 5 GHz » (sans module MK7AC, le Mark VII n'écoute que le 2,4 GHz) |
 
 1. Faites l'empreinte de référence puis le balayage de contrôle HackRF de la pièce
    (étapes 3 à 5 du déroulé), Pineapple débranché.
@@ -807,7 +808,7 @@ comparez le « Niveau max » de chaque fréquence et de chaque pièce avec la vi
 **À quoi il sert en mission.** Ses 14 radios écoutent tous les canaux Wi-Fi 2,4 GHz en même
 temps : il voit les points d'accès et les appareils clients (téléphones, caméras) avec leur
 fabricant, leur nom et leur niveau. Il n'émet pas : il peut tourner **pendant** le relevé
-HackRF. Il ne voit pas le 5 GHz (utilisez le Pineapple).
+HackRF. Il ne voit pas le 5 GHz (Pineapple avec module MK7AC, ou carte ESP32-C5, 9.9).
 
 **Pas encore essayé sur le vrai matériel.**
 
@@ -1113,7 +1114,8 @@ Flipper refuse (région, Debug), rien n'est émis : prenez la porteuse HackRF.
 
 **Balise de test M5StickC ou ESP32** (« Stimulation » > « Balise de test M5StickC / ESP32 ») :
 firmware `firmware/m5stick-balise` (téléversement comme en 9.4, à la place du scanner) ou, sur
-une carte ESP32 D1 Mini, `firmware/esp32-balise` (14.5). Point d'accès
+une carte ESP32 D1 Mini, `firmware/esp32-balise` (14.5) ; sur une carte ESP32-C5,
+`firmware/esp32c5-balise` (9.9), qui propose aussi le Wi-Fi **5 GHz** (canal 36). Point d'accès
 Wi-Fi et/ou annonces Bluetooth « OSE-TEST-xxxx », 2 dBm / 0 dBm, 1 à 30 min, LED rouge
 allumée. Pour vérifier que le Pineapple et WiGLE la retrouvent, et s'entraîner au mode
 localisation. Ses adresses sont dans `stimulations.csv` : ne pas la confondre avec un
@@ -1161,6 +1163,73 @@ niveau radio, et seulement s'il réagit au son.
 Classement indicatif : capteurs météo, compteurs, télécommandes et balises émettent aussi par
 rafales. Avec un plan large, augmenter « Fusion des absences » (une fréquence n'est revue
 qu'à chaque passage du balayage).
+
+### 9.9 Carte ESP32-C5 (scanner Wi-Fi 2,4 / 5 GHz et BLE, ou balise de test 5 GHz)
+
+**À quoi elle sert.** Même rôle que le M5StickC (9.4), avec en plus les **points d'accès Wi-Fi
+5 GHz**. Une carte **ESP32-C5-DevKitC-1** (deux ports USB-C) reçoit l'un des deux firmwares
+fournis, jamais les deux à la fois :
+
+| Firmware | Ce qu'il fait | Émet-il ? |
+| --- | --- | --- |
+| `firmware/esp32c5-scanner` | Liste les points d'accès 2,4 et 5 GHz et les appareils BLE, traceurs compris (6.6) | **Non** : utilisable pendant le relevé HackRF |
+| `firmware/esp32c5-balise` | Point d'accès « OSE-TEST-xxxx » en 2,4 GHz (canal 6) **ou** 5 GHz (canal 36, 5180 MHz), et/ou annonces Bluetooth | Seulement sur commande du logiciel, 1 à 30 min |
+
+**État : les deux firmwares se compilent (paquet esp32 3.3.13), aucun n'a encore été essayé sur
+une carte.** Faites les essais chez vous avant toute mission et notez le message exact de toute
+erreur. Limites du scanner : il ne voit pas les téléphones clients Wi-Fi, ni le Bluetooth
+« classique », ni la 4G/5G, ni le Wi-Fi 6 GHz.
+
+#### A. Installer un firmware
+
+1. Arduino IDE 2 et paquet **esp32 by Espressif Systems 3.3.13** : comme en 9.4, partie A.
+   Rien à refaire si c'est déjà fait pour le M5StickC.
+2. Câble USB-C **de données** sur le port de la carte marqué **UART** (pas celui marqué
+   « USB »). **Gestionnaire de périphériques > Ports (COM et LPT)** : un nouveau port COM
+   apparaît. Sinon, essayez un autre câble, puis le pilote **CP210x** (silabs.com) si le port
+   manque toujours.
+3. **File > Open** : `C:\hackrf-spectra\firmware\esp32c5-scanner\esp32c5-scanner.ino`
+   (ou `esp32c5-balise\esp32c5-balise.ino`).
+4. **Tools > Board > esp32 > ESP32C5 Dev Module**, **Tools > Port** = le port du point 2.
+5. **Tools > Partition Scheme > Huge APP (3MB No OTA/1MB SPIFFS)**. **Obligatoire** : avec le
+   réglage par défaut, la compilation s'arrête sur « Sketch too big ». Laissez le reste.
+6. **Upload** (la flèche), attendez « **Done uploading** ». En cas de « Failed to connect » :
+   tenez le bouton **Boot**, appuyez brièvement sur **Reset**, relâchez **Boot**, recommencez.
+7. **Tools > Serial Monitor**, **115200 baud**, bouton **Reset**. Vous devez lire :
+    - scanner : `esp32c5-scanner : Wi-Fi 2,4 et 5 GHz pret (scan passif)`, puis
+      `{"format":"hackrf-spectra-scanner","version":2,"materiel":"ESP32-C5"}` et des lignes
+      `{"type":"wifi",…}` ; un `"ch"` de 36 ou plus est un réseau 5 GHz ;
+    - balise : `{"format":"hackrf-spectra-balise",…,"materiel":"ESP32-C5",…,"wifi5_canal":36}`,
+      LED éteinte. Notez le nom et les deux adresses sur une étiquette collée sur la carte.
+8. **Fermez le moniteur série et Arduino IDE.**
+
+#### B. Scanner : sur place
+
+Comme le M5StickC (9.4, partie D) : **Matériel > Scanner M5StickC Plus ou ESP32-C5 en
+direct…**, port, zone, **Démarrer l'écoute**, puis **Arrêter et importer**. Un cycle dure environ
+10 s. Journal : `inventaire/esp32c5_….jsonl`. La carte sert aussi de source au mode localisation.
+Premier essai : votre box ou votre téléphone en partage de connexion 5 GHz doit apparaître avec
+son canal.
+
+#### C. Balise : essai de détection en 5 GHz
+
+1. Pièce d'essai à vous, **en intérieur**, REF faite avant (plan « Complément 4G/5G et Wi-Fi
+   5 GHz »). Voir « Avant tout essai » en section 14.
+2. **Stimulation > Balise de test M5StickC / ESP32**, cochez l'avertissement, port de la carte,
+   **Connecter**. Émission **« Wi-Fi 5 GHz, canal 36 (ESP32-C5) »**, 10 min, **Allumer la balise**.
+   La LED de la carte passe au **rouge** ; bandeau « BALISE ESP32-C5 EN COURS ».
+3. Attendu : activité au HackRF autour de **5180 MHz** (balayage 5150–5250 MHz), réseau
+   « OSE-TEST-… » dans la liste Wi-Fi d'un téléphone 5 GHz ou dans WiGLE. Le M5StickC ne la voit
+   **pas** : il n'a pas le 5 GHz.
+4. **Éteindre** à la fin. `stimulations.csv` contient la ligne « Balise ESP32-C5 ».
+
+**Pourquoi le canal 36.** La bande 5150–5250 MHz est libre jusqu'à 200 mW PIRE, en intérieur et
+de façon limitée en extérieur (sans antenne extérieure fixe). Les canaux 52 à 144 exigent la
+détection des radars (DFS), que l'ESP32-C5 ne fait pas en point d'accès : le firmware ne les
+propose pas. La puissance est réglée à 2 dBm (environ 1,6 mW), valeur demandée à la puce et non
+mesurée. Le firmware relit canal et puissance au démarrage et coupe l'émission en cas d'écart.
+
+---
 
 ## 10. Les fichiers de la mission : où ils sont, à quoi ils servent
 
@@ -1673,7 +1742,8 @@ firmware `firmware/esp32-balise` joue cet implant : point d'accès Wi-Fi et/ou a
 PC**, LED de la carte allumée pendant l'émission, chaque émission notée dans `stimulations.csv`
 (bande 2400–2483,5 MHz, 100 mW PIRE au plus : la carte reste très en dessous). Elle n'émet rien
 au démarrage. Elle remplace le M5StickC comme balise, qui peut ainsi rester scanner pendant
-l'essai. Le firmware n'a pas encore été compilé ni essayé sur la carte : signalez toute erreur.
+l'essai. Le firmware se compile (esp32 3.3.13) mais n'a pas encore été essayé sur la carte : signalez
+toute erreur.
 
 #### A. Arduino IDE et paquet ESP32
 
@@ -1708,7 +1778,8 @@ void loop() {
 ```
 
 4. **Tools > Board > esp32 > ESP32 Dev Module**, puis **Tools > Port** : le port du point 2.
-   Laissez les autres réglages du menu **Tools** par défaut.
+   Laissez les autres réglages du menu **Tools** par défaut (ce test est petit ; le firmware de
+   la partie C demande un réglage de plus).
 5. **Upload** (la flèche). Attendez « **Done uploading** » (ou « Hard resetting via RTS pin »).
 6. **Tools > Serial Monitor**, **115200 baud**. Regardez la LED bleue de la carte en lisant
    les lignes : notez si elle s'allume sur « **HAUTE** » (cas courant) ou sur « **BASSE** ».
@@ -1727,7 +1798,9 @@ void loop() {
 1. **File > Open** : `C:\hackrf-spectra\firmware\esp32-balise\esp32-balise.ino`.
 2. Seulement si la LED était allumée sur « BASSE » à la partie B : remplacez
    `LED_ACTIVE_HIGH = true` par `LED_ACTIVE_HIGH = false` (ligne `static const bool…`).
-3. **Tools > Board** = **ESP32 Dev Module**, **Tools > Port** = le port de la carte, **Upload**.
+3. **Tools > Board** = **ESP32 Dev Module**, **Tools > Port** = le port de la carte, puis
+   **Tools > Partition Scheme > Huge APP (3MB No OTA/1MB SPIFFS)** : **obligatoire**, sinon la
+   compilation s'arrête sur « Sketch too big ». Ensuite **Upload**.
 4. **Tools > Serial Monitor**, 115200 baud, puis bouton **RST** (ou débranchez/rebranchez).
    Vous devez lire une ligne :
    `{"format":"hackrf-spectra-balise","version":1,"materiel":"ESP32 D1 Mini","nom":"OSE-TEST-…",…}`.
@@ -1938,6 +2011,15 @@ la fouille physique.
   espboards.dev, « WEMOS D1 MINI ESP32 » (ESP32-WROOM-32, LED sur GPIO 2) ; WCH (pilotes CH340 / CH9102).
 - Great Scott Gadgets, documentation HackRF One (puissance d'émission maximale typique,
   ampli RF ~11 dB, gain IF d'émission 0–47 dB) : https://hackrf.readthedocs.io
+- Hak5, comparatif Mark VII (« 2.4 GHz 802.11 b/g/n (5 GHz/ac with module) ») :
+  https://shop.hak5.org/pages/wifi-pineapple-mark-vii-compare
+- Arcep, décision n° 2022-1960 (Wi-Fi 5 GHz : 5150–5250 MHz, 200 mW PIRE et 10 mW/MHz ; TPC et DFS
+  exigés au-dessus) : https://www.arcep.fr/uploads/tx_gsavis/22-1960.pdf ; modifiée par la décision
+  n° 2026-0002 (véhicules routiers, 5470–5725 MHz) :
+  https://www.legifrance.gouv.fr/jorf/id/JORFTEXT000053926520
+- Espressif, ESP32-C5 : guide de la carte ESP32-C5-DevKitC-1 (ports USB et UART, LED sur GPIO 27) et
+  guide Wi-Fi (pas de point d'accès sur les canaux DFS) :
+  https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32c5/esp32-c5-devkitc-1/user_guide.html
 - ANFR, Tableau national de répartition des bandes de fréquences (TNRBF).
 - Essais de HackRF Spectra sur PortaPack H4M, décembre 2026 (gains, téléphone vu en 1800 MHz,
   artefacts de début de pas).

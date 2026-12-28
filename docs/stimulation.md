@@ -278,8 +278,16 @@ balise à la fois : pour revenir au scanner, téléversez à nouveau `firmware/m
 
 **Variante ESP32 D1 Mini (v0.20).** `firmware/esp32-balise/esp32-balise.ino`, même protocole,
 mêmes limites (Wi-Fi 2 dBm, Bluetooth 0 dBm, 1 à 30 min, rien au démarrage), LED de la carte
-(GPIO 2) allumée pendant l'émission. Carte « ESP32 Dev Module », procédure pas à pas : fiche OSE,
+(GPIO 2) allumée pendant l'émission. Carte « ESP32 Dev Module », Partition Scheme « Huge APP »
+(sinon « Sketch too big »), procédure pas à pas : fiche OSE,
 section 14.5. Le M5StickC reste alors disponible comme scanner. Journal : « Balise ESP32 ».
+
+**Variante ESP32-C5 (v0.25).** `firmware/esp32c5-balise/esp32c5-balise.ino`, même protocole et
+mêmes limites, avec deux choix de plus : « Wi-Fi 5 GHz, canal 36 » et « Wi-Fi 5 GHz et Bluetooth ».
+Bande 5150–5250 MHz : 200 mW PIRE au plus, intérieur et extérieur limité (décision Arcep
+n° 2022-1960 modifiée). Le logiciel refuse ces deux choix aux autres boîtiers. LED rouge pendant
+l'émission. Journal : « Balise ESP32-C5 ». Procédure : fiche OSE, section 9.9. Compilé, pas encore
+essayé sur une carte.
 
 **Ce qu'il émet, et seulement sur commande du logiciel :**
 
@@ -289,7 +297,7 @@ section 14.5. Le M5StickC reste alors disponible comme scanner. Journal : « Bal
 - ou les deux. Durée 1 à 30 minutes, arrêt automatique. **LED rouge allumée** pendant toute
   l'émission. Au démarrage, il n'émet rien.
 
-Bande 2400–2483,5 MHz, transmission de données à large bande : 100 mW PIRE au plus (décision
+Bande 2400–2483,5 MHz (M5StickC et ESP32 D1 Mini) : transmission de données à large bande, 100 mW PIRE au plus (décision
 Arcep n° 2014-1263 modifiée). Les puissances réglées sont celles demandées au circuit ESP32
 par le firmware, non mesurées.
 
@@ -313,7 +321,7 @@ par le firmware, non mesurées.
 Chaque stimulation est ajoutée à `stimulations.csv` dans le dossier de mission (séparateur
 « ; », s'ouvre dans Excel) : date et heure, zone, type (Acoustique, Séquence sonore,
 Porteuse HackRF, Balayage de porteuses, Signal de test HackRF, Porteuse Flipper, Balise
-M5StickC), détail (son, volume, rythme ; étapes de la séquence ; fréquence, gain, bande,
+M5StickC, ESP32 ou ESP32-C5), détail (son, volume, rythme ; étapes de la séquence ; fréquence, gain, bande,
 hachage ; nom et adresses de la balise) et durée réelle.
 
 ---

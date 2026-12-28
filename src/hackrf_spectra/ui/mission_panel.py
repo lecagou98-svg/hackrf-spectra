@@ -21,7 +21,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from .. import __version__, edition, portable
 from ..inventory.model import DeviceWhitelistEntry, local_time
-from ..inventory.readers import TECHNO_LABELS, InventoryFileError
+from ..inventory.readers import TECHNO_LABELS, InventoryFileError, scanner_source
 from ..mission import history
 from ..mission.antennas import STORE_NAME as ANTENNA_STORE_NAME, AntennaStore, antenna_correction, survey_profile
 from ..mission.compare import WhitelistEntry, whitelist_tolerance
@@ -212,8 +212,8 @@ class MissionPanel(QtCore.QObject):
         self.dev_coconut = QtWidgets.QPushButton("Coconut en direct (écoute passive)…")
         self.dev_coconut.setToolTip("Lance wifi_coconut (Hak5) sur le WiFi Coconut branché en USB, affiche les "
                                     "appareils en direct et importe la capture à l'arrêt.")
-        self.dev_m5stick = QtWidgets.QPushButton("Scanner M5StickC en direct (Wi-Fi + BLE passifs)…")
-        self.dev_m5stick.setToolTip("Lit le M5StickC Plus programmé avec le firmware m5stick-scanner et importe "
+        self.dev_m5stick = QtWidgets.QPushButton("Scanner M5StickC / ESP32-C5 en direct (Wi-Fi + BLE passifs)…")
+        self.dev_m5stick.setToolTip("Lit le M5StickC Plus (firmware m5stick-scanner) ou l'ESP32-C5 (esp32c5-scanner) et importe "
                                     "ses résultats à l'arrêt.")
         form.addRow(self.dev_import)
         form.addRow(self.dev_pineapple)
@@ -1094,14 +1094,15 @@ class MissionPanel(QtCore.QObject):
             self._m5stick_live = None
 
     def live_observations(self) -> list:
-        """Appareils vus en direct par le scanner M5StickC (avant leur import à l'arrêt)."""
+        """Appareils vus en direct par le scanner M5StickC ou ESP32-C5 (avant leur import à l'arrêt)."""
         dialog = getattr(self, "_m5stick_live", None)
         rec = getattr(dialog, "receiver", None) if dialog is not None else None
         if rec is None:
             return []
         out = rec.observations()
+        live = scanner_source(rec.materiel).removeprefix("Scanner ") + " en direct"
         for o in out:
-            o.source = o.source or "M5StickC en direct"
+            o.source = o.source or live
         return out
 
     NO_MISSION_TEXT = ("Ouvrez ou créez d'abord une mission : panneau « Mission OSE » à droite, boutons "
@@ -1120,7 +1121,7 @@ class MissionPanel(QtCore.QObject):
         if self.mission is None:
             return
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE, M5StickC)",
+            self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE, M5StickC, ESP32-C5)",
             portable.start_dir(self._recall("mission/last_devices_dir", "")),
             "Fichiers Wi-Fi / Bluetooth (*.json *.pcap *.cap *.csv *.jsonl);;Tous les fichiers (*)")
         if not path:

@@ -5,7 +5,7 @@ approche), sur l'une de ces sources, toutes en réception seule :
 
 - **HackRF** : niveau du canal à la fréquence d'écoute du mode zoom (dBFS). Le bip est
   celui de l'écoute (réglages synchronisés), produit au rythme des échantillons ;
-- **M5StickC Plus** : RSSI (dBm) d'un point d'accès Wi-Fi ou d'un appareil BLE choisi,
+- **M5StickC Plus ou ESP32-C5** : RSSI (dBm) d'un point d'accès Wi-Fi ou d'un appareil BLE choisi,
   une mesure par cycle de scan (environ 8 s) ;
 - **WiFi Pineapple** : signal (dBm) d'un point d'accès choisi, relu toutes les 2 s
   pendant un scan Recon.
@@ -32,13 +32,13 @@ SOURCE_HACKRF = "hackrf"
 SOURCE_M5 = "m5stick"
 SOURCE_PINEAPPLE = "pineapple"
 SOURCES = ((SOURCE_HACKRF, "HackRF : fréquence d'écoute du mode zoom"),
-           (SOURCE_M5, "M5StickC Plus : appareil Wi-Fi ou BLE"),
+           (SOURCE_M5, "M5StickC Plus ou ESP32-C5 : appareil Wi-Fi ou BLE"),
            (SOURCE_PINEAPPLE, "WiFi Pineapple : point d'accès Wi-Fi"))
 TICK_MS = 100
 AUDIO_LEAD_S = 0.15                       # son préparé d'avance pour les sources RSSI
 RANGES = {"dBFS": (-130.0, 0.0), "dBm": (-100.0, -20.0)}
 TRACKS = {SOURCE_HACKRF: dict(smooth_s=0.3, stale_s=1.5),
-          SOURCE_M5: dict(smooth_s=0.0, stale_s=20.0),       # un cycle de scan dure environ 8 s
+          SOURCE_M5: dict(smooth_s=0.0, stale_s=20.0),       # un cycle de scan dure 8 à 10 s
           SOURCE_PINEAPPLE: dict(smooth_s=0.0, stale_s=12.0)}
 SEUIL_MARGE_DB = 3.0
 
@@ -368,7 +368,7 @@ class LocatorWindow(QtWidgets.QDialog):
         if idx >= 0:
             self.port_box.setCurrentIndex(idx)
         if self.port_box.count() == 0:
-            self.status_label.setText("Aucun port USB trouvé : branchez le M5StickC Plus (firmware m5stick-scanner).")
+            self.status_label.setText("Aucun port USB trouvé : branchez le M5StickC Plus ou l'ESP32-C5 (firmware scanner).")
 
     def _on_m5_toggled(self, on: bool) -> None:
         if not on:
@@ -394,7 +394,7 @@ class LocatorWindow(QtWidgets.QDialog):
         self._lines_done = 0
         self.m5_button.setText("Arrêter")
         self.port_box.setEnabled(False)
-        self.status_label.setText("Écoute en cours… (premier résultat après environ 8 s)")
+        self.status_label.setText("Écoute en cours… (premier résultat après environ 10 s)")
 
     # -- Pineapple ------------------------------------------------------------------
     def _on_pine_toggled(self, on: bool) -> None:

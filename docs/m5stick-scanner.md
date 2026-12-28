@@ -1,5 +1,8 @@
 # Scanner Wi-Fi / BLE passif sur M5StickC Plus
 
+> **Et en 5 GHz ?** Une carte ESP32-C5 avec `firmware/esp32c5-scanner` s'utilise dans la même
+> fenêtre et voit aussi les points d'accès 5 GHz : fiche OSE, section 9.9.
+
 Le M5StickC Plus devient un petit scanner **en réception seule** : il écoute les balises des
 points d'accès Wi-Fi (2,4 GHz) et les annonces Bluetooth basse consommation (BLE) autour de
 lui, puis envoie la liste au PC par le câble USB. hackrf-spectra l'affiche en direct et
