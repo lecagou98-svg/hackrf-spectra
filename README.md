@@ -353,6 +353,9 @@ Le Pineapple peut aussi être interrogé en direct (scan Recon lancé depuis le 
 [docs/pineapple-direct.md](docs/pineapple-direct.md).
 Le WiFi Coconut peut aussi écouter en direct depuis le logiciel :
 [docs/coconut-direct.md](docs/coconut-direct.md).
+Les détections de Kismet (Raspberry Pi ou PC Linux) s'importent par fichier ou en direct :
+[docs/kismet.md](docs/kismet.md) (vérifié sur un serveur Kismet avec des captures simulées, pas
+encore avec un adaptateur Wi-Fi).
 
 Le M5StickC Plus, programmé avec le firmware passif `firmware/m5stick-scanner`, s'utilise
 en direct depuis le panneau Mission : voir [docs/m5stick-scanner.md](docs/m5stick-scanner.md).

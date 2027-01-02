@@ -11,6 +11,7 @@ Formats pris en charge (vérifiés sur la documentation ou le code source des ou
   ``WigleWifi-1.x`` ; ``FirstSeen`` en UTC ; ``Type`` WIFI, BT, BLE, ou cellule
   (GSM, CDMA, WCDMA, LTE, NR) : les cellules sont les antennes-relais de l'opérateur
   vues par le téléphone, pas des appareils de la pièce ; elles sont comptées et écartées.
+- **Kismet** : journal ``.kismet``, JSON des appareils, relevé en direct (module ``kismet``).
 
 Chaque observation porte l'heure Unix (UTC). Le décalage d'horloge de l'outil
 (``clock_offset_s`` : de combien son horloge avance) est retiré à la lecture.
@@ -479,8 +480,13 @@ def read_scanner_log(text: str, clock_offset_s: float = 0.0) -> ReadResult:
 # -- détection du format -------------------------------------------------------------------------------
 def read_file(path: str | Path, clock_offset_s: float = 0.0) -> ReadResult:
     """Reconnaît le format au contenu (et pas seulement à l'extension) et lit le fichier."""
+    from . import kismet     # import tardif : ce module utilise les définitions ci-dessus
+
     path = Path(path)
     try:
+        with open(path, "rb") as f:
+            if f.read(len(kismet.SQLITE_MAGIC)) == kismet.SQLITE_MAGIC:
+                return kismet.read_kismetdb(path, clock_offset_s)
         size = path.stat().st_size
         if size > MAX_FILE_BYTES:
             raise InventoryFileError("fichier de plus de 2 Go : découpez la capture")
@@ -497,6 +503,10 @@ def read_file(path: str | Path, clock_offset_s: float = 0.0) -> ReadResult:
     stripped = text.lstrip()
     if stripped.startswith('{"format":"' + SCANNER_FORMAT) or stripped.startswith('{"format": "' + SCANNER_FORMAT):
         return read_scanner_log(stripped, clock_offset_s)
+    if stripped.startswith(("{", "[")):
+        found = kismet.parse_kismet_text(stripped, clock_offset_s)
+        if found is not None:
+            return found
     if stripped.startswith("{"):
         try:
             data = json.loads(stripped)
@@ -505,5 +515,5 @@ def read_file(path: str | Path, clock_offset_s: float = 0.0) -> ReadResult:
         return read_pineapple_json(data, clock_offset_s, file_time=path.stat().st_mtime)
     if stripped.startswith("WigleWifi-"):
         return read_wigle_csv(stripped, clock_offset_s)
-    raise InventoryFileError("format non reconnu : attendu un JSON Recon du Pineapple, un pcap du Coconut "
-                             "ou un CSV WiGLE")
+    raise InventoryFileError("format non reconnu : attendu un JSON Recon du Pineapple, un pcap du Coconut, "
+                             "un CSV WiGLE ou un fichier Kismet (.kismet, JSON)")

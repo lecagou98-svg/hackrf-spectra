@@ -43,7 +43,7 @@ def _modules() -> str:
         out.append(f"{n} {getattr(m, '__version__', '?')}")
     # Modules du logiciel : une dépendance oubliée à l'empaquetage se voit ici.
     for n in ("ui.main_window", "mission.report", "inventory.vendors", "hw.flipper", "hw.m5stick",
-              "hw.pineapple", "hw.coconut", "hw.capture_file"):
+              "hw.pineapple", "hw.kismet", "hw.coconut", "hw.capture_file"):
         importlib.import_module(f"{__package__}.{n}")
     from .inventory import vendors
 

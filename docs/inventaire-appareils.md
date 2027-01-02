@@ -31,6 +31,7 @@ crée aucun faux point d'accès.
 | WiFi Coconut | pcap | Dans une invite de commandes, depuis le dossier du logiciel Coconut : `wifi_coconut --pcap=bureau.pcap` (Ctrl+C pour arrêter) |
 | Appli WiGLE (Android) | CSV | Onglet **Base de données** > **Exporter le parcours vers CSV**, puis copiez le fichier du téléphone vers le PC (câble USB) |
 | Pineapple Pager | CSV WiGLE | Seulement avec un GPS USB branché (commandes `WIGLE_START` / `WIGLE_STOP`), fichiers dans `/root/loot/wigle/` |
+| Kismet | `.kismet` ou JSON | Fichier `.kismet` créé dans le dossier où Kismet a été lancé, copié **après** son arrêt. Voir [kismet.md](kismet.md) |
 | Flipper Zero | aucun | Pas de scan Bluetooth exportable : notez à la main les fréquences Sub-GHz relevées |
 
 Un fichier pcapng (format récent de Wireshark) doit d'abord être enregistré en pcap :
