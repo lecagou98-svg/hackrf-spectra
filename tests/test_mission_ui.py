@@ -301,6 +301,9 @@ def test_hardware_menu_needs_a_mission_then_opens_tools(win, tmp_path, monkeypat
     monkeypatch.setattr(win.mission, "_open_coconut", lambda: opened.append("coconut"))
     win.hardware_menu.actions()[1].trigger()
     assert opened == ["coconut"] and not win.mission_dock.isHidden()
+    monkeypatch.setattr(win.mission, "_open_kismet", lambda: opened.append("kismet"))
+    next(a for a in win.hardware_menu.actions() if a.text().startswith("Kismet")).trigger()
+    assert opened == ["coconut", "kismet"] and win.mission.dev_kismet.isEnabled()
 
 
 def test_autonomous_edition_has_no_intelliris(app, tmp_path, monkeypatch):

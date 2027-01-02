@@ -1,6 +1,6 @@
 # Fiche de déroulé d'une mission OSE avec HackRF Spectra
 
-Version 24, décembre 2026, pour HackRF Spectra v0.26.0 (HackRF One / PortaPack H4M en mode HackRF).
+Version 25, janvier 2027, pour HackRF Spectra v0.27.0 (HackRF One / PortaPack H4M en mode HackRF).
 Document de terrain, à imprimer. Usage interne. Elle est aussi livrée avec le logiciel :
 menu « Aide > Fiche de déroulé OSE (PDF) », sans connexion Internet.
 
@@ -583,6 +583,7 @@ de la réception.
 | WiFi Coconut (9.3) | Appareils Wi-Fi 2,4 GHz, 14 canaux à la fois | Non (écoute passive) | **Pendant** le relevé | Pas encore |
 | M5StickC Plus (9.4) | Points d'accès Wi-Fi 2,4 GHz et appareils BLE | Non (firmware passif fourni) | **Pendant** le relevé | **Oui** (15/12/2026, v0.9.2) |
 | Carte ESP32-C5 (9.9) | Points d'accès Wi-Fi 2,4 **et 5 GHz**, appareils BLE | Non (firmware scanner) | **Pendant** le relevé | Pas encore (firmware compilé seulement) |
+| Kismet, sur Raspberry Pi ou PC Linux (9.10) | Points d'accès **et clients** Wi-Fi 2,4 et 5 GHz selon l'adaptateur, Bluetooth si un récepteur est branché | Non avec un adaptateur en écoute, Wi-Fi et Bluetooth du Pi coupés | **Pendant** le relevé | Pas encore (matériel non acheté ; import vérifié avec des captures simulées) |
 | Téléphone avec WiGLE (9.5) | Wi-Fi et Bluetooth vus par le téléphone | **Oui** (le téléphone émet) | Juste **après** le relevé HackRF | Pas encore |
 | PortaPack seul, appli Capture (9.6) | Enregistrement d'un signal sur la carte SD, relu au bureau | Non | Sur le terrain sans PC, puis au bureau | Pas encore |
 
@@ -1279,6 +1280,46 @@ détection des radars (DFS), que l'ESP32-C5 ne fait pas en point d'accès : le f
 propose pas. La puissance est réglée à 2 dBm (environ 1,6 mW), valeur demandée à la puce et non
 mesurée. Le firmware relit canal et puissance au démarrage et coupe l'émission en cas d'écart.
 
+### 9.10 Kismet (inventaire Wi-Fi par un Raspberry Pi ou un PC Linux, facultatif)
+
+**À quoi il sert.** Kismet est un logiciel libre d'écoute Wi-Fi. Avec un adaptateur 2,4 / 5 GHz, il
+liste les points d'accès **et les appareils clients** des deux bandes, ce que ni le M5StickC ni
+l'ESP32-C5 ne font. Il ne voit ni micro analogique, ni GSM/4G : cela reste le rôle du HackRF.
+
+**État : facultatif, matériel non acheté.** L'import a été vérifié sur un vrai serveur Kismet
+(2026-10-R1) nourri de captures **simulées**, jamais avec un adaptateur Wi-Fi ni sur un Raspberry
+Pi. Faites l'essai chez vous avant toute mission.
+
+**Il faut** un Raspberry Pi ou un PC démarré sous Linux (sous Windows, Kismet ne capture pas le
+Wi-Fi local) et un adaptateur USB en mode écoute, par exemple l'Alfa AWUS036ACM.
+
+#### A. Sur place
+
+1. Coupez le Wi-Fi et le Bluetooth **intégrés** du Pi : ils émettraient pendant le relevé HackRF.
+2. Reliez le Pi au PC par un **câble Ethernet**, jamais par le réseau du client : la liaison n'est
+   pas chiffrée. L'interface de Kismet doit s'ouvrir dans le navigateur, port **2501**.
+3. Mission ouverte, zone choisie : **Matériel > Kismet en direct (Raspberry Pi ou PC Linux)…**.
+   Adresse du Pi, identifiant et mot de passe de Kismet (ou une clé d'API « readonly »), durée 120 s
+   ou plus.
+4. Démarrez le relevé HackRF, puis **Lancer l'écoute**. À la fin, les appareils entendus sont
+   importés dans la zone. L'horloge du Pi est comparée à celle du PC et corrigée.
+
+#### B. Par fichier
+
+Lancez Kismet **une fois par pièce**, arrêtez-le, copiez son fichier `.kismet`, puis **Matériel >
+Importer un fichier…** : zone, et écart d'horloge en secondes (un Pi sans Internet ni pile
+d'horloge n'est pas à l'heure). Le fichier est **plus précis** que le direct : chaque trame est datée.
+
+#### C. Interpréter
+
+- Points d'accès et pistes : même lecture que le Pineapple (9.1, partie F) ; traceurs : 6.6.
+- Le compte rendu indique les appareils **filaires** vus derrière une box et les adresses citées
+  mais jamais reçues : ils sont écartés, car ils n'émettent pas dans la pièce.
+- En direct, « vu à » peut être prolongé par la box qui relaie les trames d'un client. En cas de
+  doute sur l'heure d'un client, utilisez le fichier `.kismet`.
+
+Détails et préparation du Pi : `docs/kismet.md`.
+
 ---
 
 ## 10. Les fichiers de la mission : où ils sont, à quoi ils servent
@@ -1296,7 +1337,7 @@ modifiez pas les fichiers de `releves/` et `inventaire/` : leur empreinte SHA-25
 | `…_brut.csv` | `releves/` | Tous les balayages du relevé | Archive pour une analyse fine ; non exporté |
 | `synthese-signaux.csv` | racine | Tableur : Zone ; Type ; Début ; Fin ; Fréquence (MHz) ; Niveau (dB) ; Statut ; Commentaire ; Antenne ; Réglages ; Image ; Données ; Appareils Wi-Fi / Bluetooth présents | **Rapport** : trier par Statut (SUSPECT d'abord), filtrer par Zone ; tableau des signaux par pièce |
 | `inventaire-appareils.csv` | racine | Tableur : Technologie ; Adresse MAC ; Type d'adresse ; Fabricant (préfixe MAC) ; Fabricant (annonce Bluetooth) ; Noms / SSID ; Zones ; Sources ; Premier vu ; Dernier vu ; Meilleur signal (dBm) ; Fréquences (MHz) ; Observations ; Liste blanche ; Piste (indicatif) | **Rapport** et **liste blanche** : filtrer « Liste blanche » vide pour voir les appareils non expliqués |
-| fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE | Preuve et ré-import ; ne pas modifier |
+| fichiers importés et `inventaire.json` | `inventaire/` | Copies des scans Pineapple, Coconut, M5StickC, WiGLE, Kismet | Preuve et ré-import ; ne pas modifier |
 | `flipper-balayage.csv`, `flipper-subghz.csv`, `flipper-rfid.csv` | racine | Tableurs du Flipper (section 9.2, partie D) | Rapport, liste blanche, comparaison avec la visite suivante |
 | `stimulations.csv` | racine | Tableur : Date et heure ; Zone ; Type (Acoustique, Séquence sonore, Porteuse HackRF, Balayage de porteuses, Signal de test HackRF, Porteuse Flipper, Balise M5StickC) ; Détail ; Durée (s) | **Rapport** : prouver quand et comment chaque pièce a été stimulée |
 | `correlations.csv` | racine | Tableur : Date et heure ; Zone ; Fréquence (MHz) ; Mode ; Son joué ; verdict, corrélation, retard (s) et probabilité pour le son puis pour le niveau radio | **Rapport** : preuve qu'un émetteur retransmet le son de la pièce (section 9.8) |

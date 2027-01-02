@@ -204,12 +204,15 @@ class MissionPanel(QtCore.QObject):
         form.addRow(row)
 
         form.addRow(_section("Appareils Wi-Fi / Bluetooth (fichiers de vos outils, réception seule)"))
-        self.dev_import = QtWidgets.QPushButton("Importer un fichier (Pineapple, Coconut, WiGLE)…")
-        self.dev_import.setToolTip("JSON Recon du Pineapple, pcap du WiFi Coconut ou CSV de l'appli WiGLE. "
+        self.dev_import = QtWidgets.QPushButton("Importer un fichier (Pineapple, Coconut, WiGLE, Kismet)…")
+        self.dev_import.setToolTip("JSON Recon du Pineapple, pcap du WiFi Coconut, CSV de l'appli WiGLE ou journal .kismet. "
                                    "Le fichier est lu et copié dans le dossier de mission ; rien n'est émis.")
         self.dev_pineapple = QtWidgets.QPushButton("Pineapple en direct (scan Recon)…")
         self.dev_pineapple.setToolTip("Lance un scan Recon sur le WiFi Pineapple Mark VII branché en USB-C "
                                       "et importe ses résultats pour la zone choisie.")
+        self.dev_kismet = QtWidgets.QPushButton("Kismet en direct (Raspberry Pi ou PC Linux)…")
+        self.dev_kismet.setToolTip("Lit les appareils vus par un serveur Kismet pendant la durée choisie et les "
+                                   "importe pour la zone choisie. Kismet n'est pas modifié.")
         self.dev_coconut = QtWidgets.QPushButton("Coconut en direct (écoute passive)…")
         self.dev_coconut.setToolTip("Lance wifi_coconut (Hak5) sur le WiFi Coconut branché en USB, affiche les "
                                     "appareils en direct et importe la capture à l'arrêt.")
@@ -220,6 +223,7 @@ class MissionPanel(QtCore.QObject):
         form.addRow(self.dev_pineapple)
         form.addRow(self.dev_coconut)
         form.addRow(self.dev_m5stick)
+        form.addRow(self.dev_kismet)
         self.window_spin = QtWidgets.QDoubleSpinBox()
         self.window_spin.setRange(0.5, 30)
         self.window_spin.setSingleStep(0.5)
@@ -298,6 +302,7 @@ class MissionPanel(QtCore.QObject):
         self.history_ref_button.clicked.connect(self._on_previous_reference)
         self.dev_import.clicked.connect(self._ask_import_devices)
         self.dev_pineapple.clicked.connect(self._open_pineapple)
+        self.dev_kismet.clicked.connect(self._open_kismet)
         self.dev_coconut.clicked.connect(self._open_coconut)
         self.dev_m5stick.clicked.connect(self._open_m5stick)
         self.window_spin.valueChanged.connect(self._on_window)
@@ -341,7 +346,8 @@ class MissionPanel(QtCore.QObject):
         has = m is not None
         for w in (self.client_edit, self.history_button, self.history_choose, self.history_ref_button,
                   self.folder_button, self.wl_add, self.wl_remove, self.wl_import, self.use_as_ref,
-                  self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.dev_pineapple, self.dev_coconut, self.dev_m5stick, self.window_spin,
+                  self.open_image, self.export_button, self.zone_ref_button, self.dev_import, self.dev_pineapple,
+                  self.dev_kismet, self.dev_coconut, self.dev_m5stick, self.window_spin,
                   self.dev_wl_add, self.dev_wl_manual, self.dev_wl_remove, self.dev_open_csv):
             w.setEnabled(has)
         if not has:
@@ -934,8 +940,8 @@ class MissionPanel(QtCore.QObject):
     def _inventory_text(self) -> str:
         inv = self.mission.inventory if self.mission is not None else None
         if inv is None or not inv.observations:
-            return ("Aucun fichier importé. Importez le JSON Recon du Pineapple, le pcap du Coconut ou le CSV "
-                    "WiGLE de chaque zone, puis sélectionnez un relevé pour voir les appareils présents.")
+            return ("Aucun fichier importé. Importez le JSON Recon du Pineapple, le pcap du Coconut, le CSV "
+                    "WiGLE ou le journal Kismet de chaque zone, puis sélectionnez un relevé pour voir les appareils présents.")
         devices = inv.devices()
         counts: dict[str, int] = {}
         private = 0
@@ -1078,6 +1084,18 @@ class MissionPanel(QtCore.QObject):
             return
         self.pineapple_dialog().exec()
 
+    def kismet_dialog(self, client_factory=None):
+        from .kismet_dialog import KismetDialog
+
+        kwargs = {"client_factory": client_factory} if client_factory is not None else {}
+        return KismetDialog(self._parent_widget, self.mission.zones, self.zone_box.currentText(),
+                            self.import_devices, settings=self._settings, **kwargs)
+
+    def _open_kismet(self) -> None:
+        if self.mission is None:
+            return
+        self.kismet_dialog().exec()
+
     def coconut_dialog(self, capture_factory=None):
         from .coconut_dialog import CoconutDialog
 
@@ -1126,17 +1144,17 @@ class MissionPanel(QtCore.QObject):
         if self.mission is None:
             QtWidgets.QMessageBox.information(self._parent_widget, "Matériel", self.NO_MISSION_TEXT)
             return False
-        {"pineapple": self._open_pineapple, "coconut": self._open_coconut, "m5stick": self._open_m5stick,
-         "fichier": self._ask_import_devices}[kind]()
+        {"pineapple": self._open_pineapple, "kismet": self._open_kismet, "coconut": self._open_coconut,
+         "m5stick": self._open_m5stick, "fichier": self._ask_import_devices}[kind]()
         return True
 
     def _ask_import_devices(self) -> None:
         if self.mission is None:
             return
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
-            self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE, M5StickC, ESP32-C5)",
+            self._parent_widget, "Fichier de vos outils (Pineapple, Coconut, WiGLE, M5StickC, ESP32-C5, Kismet)",
             portable.start_dir(self._recall("mission/last_devices_dir", "")),
-            "Fichiers Wi-Fi / Bluetooth (*.json *.pcap *.cap *.csv *.jsonl);;Tous les fichiers (*)")
+            "Fichiers Wi-Fi / Bluetooth (*.json *.pcap *.cap *.csv *.jsonl *.kismet *.ekjson);;Tous les fichiers (*)")
         if not path:
             return
         self._remember("mission/last_devices_dir", str(Path(path).parent))

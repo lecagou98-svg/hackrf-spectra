@@ -434,7 +434,8 @@ class MainWindow(QtWidgets.QMainWindow):
         for text, kind in (("WiFi Pineapple en direct (scan Recon)…", "pineapple"),
                            ("WiFi Coconut en direct…", "coconut"),
                            ("Scanner M5StickC Plus ou ESP32-C5 en direct…", "m5stick"),
-                           ("Importer un fichier (Pineapple, Coconut, WiGLE, M5StickC, ESP32-C5)…", "fichier")):
+                           ("Kismet en direct (Raspberry Pi ou PC Linux)…", "kismet"),
+                           ("Importer un fichier (Pineapple, Coconut, WiGLE, M5StickC, ESP32-C5, Kismet)…", "fichier")):
             act = self.hardware_menu.addAction(text)
             act.triggered.connect(lambda _checked=False, k=kind: self._open_hardware(k))
         self.hardware_menu.addSeparator()
